@@ -33,12 +33,10 @@ class Settings(BaseSettings):
     data_dir: Path = Path("/data")
     """Lia's SQLite database (history of the conversations, model chosen): a volume."""
 
-    llm_model: str = Field(default="gemini-3.5-flash", pattern=r"^[a-z0-9][a-z0-9.-]{2,60}$")
-    """Gemini model available in the project, until one is chosen in Home Assistant."""
-    vertex_project_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
-    vertex_region: str = Field(default="global", pattern=r"^[a-z0-9-]{2,40}$")
-    vertex_credentials_file: Path = DOCKER_SECRETS_DIR / "lia_gcp_credentials"
-    """Service-account JSON key (never in the image or the repository)."""
+    llm_model: str = Field(default="claude-opus-5-5", pattern=r"^claude-[a-z0-9.-]{2,60}$")
+    """Claude model used until one is chosen in Home Assistant."""
+    anthropic_api_key: SecretStr | None = None
+    """Key of the Claude API (secret ``lia_anthropic_api_key``). Without it, Lia says so."""
 
     @field_validator("review_tools", mode="before")
     @classmethod

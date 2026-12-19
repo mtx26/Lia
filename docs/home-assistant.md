@@ -9,7 +9,7 @@ delivers Lia's notifications. HACS installs it from this repository's `vX.Y.Z` r
 |---|---|
 | Configuration | Lia's URL and token (`lia_ha_token`). Checked with `GET /v1/llm`. |
 | Token refused later | Home Assistant asks for it again. |
-| Options | The Gemini model (`PUT /v1/llm`). |
+| Options | The Claude model (`PUT /v1/llm`). |
 
 No button, service or form changes a service's data. The conversation is the only way.
 

@@ -48,7 +48,7 @@ agenda title, that must not speak in the person's name.
 | `lia_reply` | Fired as for any reply, so the service's integration refreshes |
 | Reply with a notification for the thread | Sent: it replaces the question (same tag) |
 | Reply without one | Lia's reply is sent instead, with the same tag and subject. Its buttons are the answers its display blocks offer (`actions[].label`, such as « Accepter » and « Refuser »), then « Répondre » |
-| Lia or Gemini fails | The notification is sent again with its text and buttons, under the title « Lia ne peut pas répondre pour le moment. Réessaie dans un moment. » |
+| Lia or Claude fails | The notification is sent again with its text and buttons, under the title « Lia ne peut pas répondre pour le moment. Réessaie dans un moment. » |
 
 Each press gives exactly one notification, which replaces the previous one of the thread.
 

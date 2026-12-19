@@ -1,4 +1,4 @@
-"""A model that answers from a script (no Gemini), as Tempo's conversation tests do."""
+"""A model that answers from a script (no Claude), as Tempo's conversation tests do."""
 
 from typing import Any
 

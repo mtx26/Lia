@@ -1,4 +1,4 @@
-"""Several MCP servers in one message (no network, no Gemini): the leading server's turn, the
+"""Several MCP servers in one message (no network, no Claude): the leading server's turn, the
 plain tools of the others, a server out of reach."""
 
 from collections.abc import AsyncIterator
@@ -91,7 +91,7 @@ def lia(tmp_path: Path, chat: ScriptedChat, sessions: dict[str, Any]) -> TestCli
         server_tokens={name: "T" * 32 for name in names},
         data_dir=tmp_path,
     )
-    app = create_app(settings, gemini=object(), server=connect, chat=chat)
+    app = create_app(settings, claude=object(), server=connect, chat=chat)
     return TestClient(app, headers={"Authorization": f"Bearer {HA}"})
 
 

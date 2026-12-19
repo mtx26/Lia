@@ -1,4 +1,4 @@
-"""Lia: the home's conversational assistant (Gemini), using services through their MCP servers."""
+"""Lia: the home's conversational assistant (Claude), using services through their MCP servers."""
 
 from importlib.metadata import version
 

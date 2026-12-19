@@ -1,13 +1,13 @@
 """Lia's API for Home Assistant (bearer token ``lia_ha_token``).
 
 - ``POST /v1/conversation``: one message (text or voice through Assist). The MCP server that
-  leads the turn runs it and keeps its rules; Lia holds the conversation with Gemini (the
+  leads the turn runs it and keeps its rules; Lia holds the conversation with Claude (the
   person's conversations, model). An ``Idempotency-Key`` is relayed to the server, which keeps
-  the reply with its effects: same key, same reply; another message, 409. When Gemini is
+  the reply with its effects: same key, same reply; another message, 409. When Claude is
   unavailable the reply says so and nothing was changed; when the server is unreachable, 503.
   The reply is the server's, with ``servers``: the servers of the turn (Home Assistant tells
   their integrations).
-- ``GET`` / ``PUT /v1/llm``: the Gemini model in use and the models of the Vertex AI project
+- ``GET`` / ``PUT /v1/llm``: the Claude model in use and the models the API key may use
   (listed at most once an hour); a choice is probed with a minimal request first.
 - ``GET /v1/conversations?user_id=``: the person's conversations, the last one used first (Lia's
   card lists them); ``GET /v1/history?user_id=&conversation_id=``: every message of one (the
@@ -41,8 +41,8 @@ from mcp import MCPError
 from pydantic import BaseModel, ConfigDict, Field
 
 from lia import __version__
+from lia.claude import NO_KEY, ClaudeChat, build_client, list_models, probe
 from lia.config import Settings
-from lia.gemini import GeminiChat, build_client, list_models
 from lia.loop import (
     CONVERSATION_BUDGET_SECONDS,
     ChatModel,
@@ -67,7 +67,7 @@ from lia.store import Store, new_conversation, user_scope
 
 logger = logging.getLogger(__name__)
 LIST_TTL_SECONDS = 3600
-PROBE_TIMEOUT_MS = 20_000
+PROBE_SECONDS = 20.0
 NAME_LENGTH = 100
 """Longest conversation and user identifiers."""
 INBOX_SECONDS = CONVERSATION_BUDGET_SECONDS
@@ -105,7 +105,7 @@ def plain_tools[S: PlainServer](
 
 
 def unavailable(reason: str) -> Reply:
-    """Gemini could not answer: nothing was changed, the user is told so."""
+    """Claude could not answer: nothing was changed, the user is told so."""
     return {
         "reply": f"Je ne peux pas traiter la demande pour l'instant : {reason}. Rien n'a été "
         "modifié ; réessayez dans un moment.",
@@ -120,16 +120,16 @@ def unavailable(reason: str) -> Reply:
 def create_app(
     settings: Settings,
     *,
-    gemini: Any | None = None,
+    claude: Any | None = None,
     server: Connect = connect,
-    chat: Callable[[Any, Tools, str], ChatModel] = GeminiChat,
+    chat: Callable[[Any, Tools, str], ChatModel] = ClaudeChat,
 ) -> FastAPI:
-    """Lia's app; ``gemini`` (a Gen AI client) defaults to the one of ``settings``, ``chat``
+    """Lia's app; ``claude`` (a client of its API) defaults to the one of ``settings``, ``chat``
     builds the model of a message (client, the server's tools, model name)."""
     app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(settings.data_dir / "lia.sqlite3")
-    client = gemini if gemini is not None else build_client(settings)
+    client = claude if claude is not None else build_client(settings)
     locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
     reviewing = asyncio.Lock()  # one review at a time: a question is handed over once
     listed: list[tuple[float, list[str]]] = []
@@ -207,9 +207,7 @@ def create_app(
                     return shown(started, [leads[0]])
                 lead = started
             if client is None:
-                raise LLMUnavailableError(
-                    "assistant Gemini non configuré (compte de service Vertex AI)"
-                )
+                raise LLMUnavailableError(NO_KEY)
             turn = Message(body.text, lead, plain_tools(sessions, leads), tools.proofs)
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope, thread)
@@ -303,10 +301,10 @@ def create_app(
         return notes[:1]
 
     async def _reviewed(turn: Message, tools: Tools) -> Reply:
-        """The review's reply; when the model cannot finish (Gemini unavailable, out of time,
+        """The review's reply; when the model cannot finish (Claude unavailable, out of time,
         an error), the turn is interrupted: the server sends its question as it is."""
         if client is None:
-            return await turn.abort("assistant Gemini non configuré")
+            return await turn.abort(NO_KEY)
         model = chat(client, tools, store.model() or settings.llm_model)
         try:
             return await ToolLoopAssistant(model, first=tools.first).reply(turn, [])
@@ -319,18 +317,20 @@ def create_app(
             reason = "erreur de l'assistant"
         return await turn.abort(reason)
 
-    def models() -> list[str]:
+    async def models() -> list[str]:
+        if client is None:
+            return []
         if listed and time.monotonic() - listed[0][0] < LIST_TTL_SECONDS:
             return listed[0][1]
         try:
-            found = list_models(client)
+            found = await list_models(client)
         except Exception as exc:  # listing is a convenience: never block the setting on it
             logger.warning("LLM model listing failed: %s", type(exc).__name__)
             return []
         listed[:] = [(time.monotonic(), found)]
         return found
 
-    def state() -> dict[str, Any]:
+    async def state() -> dict[str, Any]:
         default = settings.llm_model
         if client is None:
             return {"enabled": False, "model": None, "default": default, "models": []}
@@ -339,7 +339,7 @@ def create_app(
             "enabled": True,
             "model": current,
             "default": default,
-            "models": sorted({*models(), current, default}),
+            "models": sorted({*await models(), current, default}),
         }
 
     @app.get("/v1/conversations", dependencies=[Depends(require_token)])
@@ -363,36 +363,28 @@ def create_app(
         return {"conversation_id": thread, "messages": messages}
 
     @app.get("/v1/llm", dependencies=[Depends(require_token)])
-    def llm_state() -> dict[str, Any]:
-        return state()
+    async def llm_state() -> dict[str, Any]:
+        return await state()
 
     @app.put("/v1/llm", dependencies=[Depends(require_token)])
-    def choose_model(body: ModelChoice) -> dict[str, Any]:
-        from google.genai import types
-
+    async def choose_model(body: ModelChoice) -> dict[str, Any]:
         if client is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "aucun LLM configuré sur le serveur")
         name = body.model or settings.llm_model
-        if name != settings.llm_model and name not in models():
+        if name != settings.llm_model and name not in await models():
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, f"modèle inconnu du projet : {name}"
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"modèle inconnu de l'API Claude : {name}"
             )
         try:
-            client.models.generate_content(
-                model=name,
-                contents="Réponds : ok",
-                config=types.GenerateContentConfig(
-                    max_output_tokens=8, http_options=types.HttpOptions(timeout=PROBE_TIMEOUT_MS)
-                ),
-            )
+            await probe(client, name, PROBE_SECONDS)
         except Exception as exc:
-            code = getattr(exc, "code", None)
+            code = getattr(exc, "status_code", None)
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"modèle inaccessible pour ce projet ({code or type(exc).__name__}) : {name}",
+                f"modèle inaccessible avec cette clé ({code or type(exc).__name__}) : {name}",
             ) from exc
         store.choose_model(body.model)
         logger.info("llm model chosen: %s", name)
-        return state()
+        return await state()
 
     return app

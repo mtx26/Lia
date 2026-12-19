@@ -63,7 +63,7 @@ def lia(
     )
     app = create_app(
         settings,
-        gemini=None if chat is None else object(),
+        claude=None if chat is None else object(),
         server=connecting(servers),
         chat=chat or ScriptedChat(),
     )
@@ -228,7 +228,7 @@ def test_an_answer_s_own_result_proves_nothing(tmp_path: Path) -> None:
 def test_when_the_model_cannot_finish_tempo_s_question_goes_as_it_is(
     tmp_path: Path, failure: Exception | None
 ) -> None:
-    """Gemini down, an error, or Gemini not configured (``None``): ``interrupt_turn``."""
+    """Claude down, an error, or Claude not configured (``None``): ``interrupt_turn``."""
     tempo = FakeTempo([EXAM])
     chat = None if failure is None else ScriptedChat(calls(("get_agenda", {})), failure)
     (note,) = inbox(lia(tmp_path, chat, tempo))
@@ -283,7 +283,7 @@ def test_no_server_reachable_is_503(tmp_path: Path) -> None:
         server_tokens={"away": "T" * 32},
         data_dir=tmp_path,
     )
-    app = create_app(settings, gemini=object(), server=connecting({}), chat=ScriptedChat())
+    app = create_app(settings, claude=object(), server=connecting({}), chat=ScriptedChat())
     client = TestClient(app, headers={"Authorization": f"Bearer {HA}"})
     assert client.post("/v1/inbox").status_code == 503
 
@@ -399,7 +399,7 @@ def over_the_network(tmp_path: Path, chat: ScriptedChat, **urls: str) -> TestCli
         data_dir=tmp_path,
         call_timeout_seconds=1,
     )
-    app = create_app(settings, gemini=object(), chat=chat)
+    app = create_app(settings, claude=object(), chat=chat)
     return TestClient(app, headers={"Authorization": f"Bearer {HA}"})
 
 

@@ -19,9 +19,9 @@ BASE = "http://lia:8000"
 TOKEN = "super-secret-token"
 LLM_STATE: dict[str, Any] = {
     "enabled": True,
-    "model": "gemini-3.5-flash-lite",
-    "default": "gemini-3.5-flash-lite",
-    "models": ["gemini-3.5-flash", "gemini-3.5-flash-lite"],
+    "model": "claude-opus-5-5",
+    "default": "claude-opus-5-5",
+    "models": ["claude-sonnet-5-5", "claude-opus-5-5"],
 }
 
 

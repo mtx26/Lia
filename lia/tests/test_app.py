@@ -1,4 +1,4 @@
-"""Lia's API without an MCP server or Gemini: token, settings, Gemini not configured."""
+"""Lia's API without an MCP server or Claude: token, settings, Claude not configured."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -43,7 +43,6 @@ def client(tmp_path: Path) -> TestClient:
         servers={"planner": "http://planner/mcp"},
         server_tokens={"planner": "T" * 32},
         data_dir=tmp_path,
-        vertex_project_id=None,
     )
     return TestClient(create_app(settings, server=fake_server))
 
@@ -59,19 +58,19 @@ def test_home_assistant_s_token_only(tmp_path: Path) -> None:
         assert lia.get("/v1/conversations", headers=headers).status_code == 401
 
 
-def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> None:
+def test_without_claude_the_user_is_told_and_nothing_changes(tmp_path: Path) -> None:
     lia = client(tmp_path)
     auth = {"Authorization": f"Bearer {HA}"}
     assert lia.get("/v1/llm", headers=auth).json() == {
         "enabled": False,
         "model": None,
-        "default": "gemini-3.5-flash",
+        "default": "claude-opus-5-5",
         "models": [],
     }
     assert lia.put("/v1/llm", json={"model": None}, headers=auth).status_code == 409
     reply = lia.post("/v1/conversation", json={"text": "salut"}, headers=auth).json()
     assert reply["error"] == "llm_unavailable" and not reply["changed"]
-    assert "assistant Gemini non configuré" in reply["reply"]
+    assert "clé de l'API Claude absente" in reply["reply"]
     # A new conversation (none kept yet), its id the server's thread; or the one named.
     thread = NoTurn.started[-1][1]
     assert NoTurn.started[-1] == ("salut", thread, None, None) and thread.startswith("lia-")

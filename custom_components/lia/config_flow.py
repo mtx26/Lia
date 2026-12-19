@@ -1,4 +1,4 @@
-"""Config, reauth and options flows for Lia (URL, token; the Gemini model in the options)."""
+"""Config, reauth and options flows for Lia (URL, token; the Claude model in the options)."""
 
 from __future__ import annotations
 
@@ -123,10 +123,10 @@ class LiaConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class LiaOptionsFlow(OptionsFlow):
-    """The Gemini model, held by Lia (``GET``/``PUT /v1/llm``), not stored in the entry."""
+    """The Claude model, held by Lia (``GET``/``PUT /v1/llm``), not stored in the entry."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the model among those of the Vertex AI project."""
+        """Choose the model among those Lia's API key may use."""
         entry = self.config_entry
         # An entry that did not load (Lia unreachable, token refused) has no client yet.
         client: LiaApiClient = getattr(entry, "runtime_data", None) or client_for(

@@ -76,14 +76,14 @@ async def test_a_rejected_token_starts_reauth(
 async def test_options_choose_the_model(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    aioclient_mock.put(f"{BASE}/v1/llm", json={**LLM_STATE, "model": "gemini-3.5-flash"})
+    aioclient_mock.put(f"{BASE}/v1/llm", json={**LLM_STATE, "model": "claude-sonnet-5-5"})
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
     assert result["step_id"] == "init"
     done = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_LLM_MODEL: "gemini-3.5-flash"}
+        result["flow_id"], {CONF_LLM_MODEL: "claude-sonnet-5-5"}
     )
     assert done["type"] is FlowResultType.CREATE_ENTRY
-    assert calls(aioclient_mock, "PUT", "/v1/llm")[0][2] == {"model": "gemini-3.5-flash"}
+    assert calls(aioclient_mock, "PUT", "/v1/llm")[0][2] == {"model": "claude-sonnet-5-5"}
 
 
 async def test_options_report_a_refused_model(
@@ -92,12 +92,12 @@ async def test_options_report_a_refused_model(
     aioclient_mock.put(f"{BASE}/v1/llm", status=422, json={"detail": "modèle inaccessible"})
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
     refused = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_LLM_MODEL: "gemini-3.5-flash"}
+        result["flow_id"], {CONF_LLM_MODEL: "claude-sonnet-5-5"}
     )
     assert refused["errors"] == {CONF_LLM_MODEL: "model_unavailable"}
 
 
-async def test_options_without_gemini(
+async def test_options_without_claude(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
     aioclient_mock.clear_requests()

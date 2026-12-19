@@ -38,23 +38,23 @@
     "step": {
       "init": {
         "title": "Lia",
-        "description": "Gemini model used by Lia. Lia tests the model before using it.",
+        "description": "Claude model used by Lia. Lia tests the model before using it.",
         "data": {
           "llm_model": "AI model"
         },
         "data_description": {
-          "llm_model": "Gemini models available in the Google Cloud project."
+          "llm_model": "Claude models Lia's API key may use."
         }
       }
     },
     "error": {
       "cannot_connect": "Cannot reach Lia.",
       "invalid_auth": "The token was rejected.",
-      "model_unavailable": "This model cannot be used by the Google Cloud project."
+      "model_unavailable": "Lia's API key cannot use this model."
     },
     "abort": {
       "cannot_connect": "Cannot reach Lia.",
-      "llm_disabled": "Gemini is not configured on Lia (Vertex AI)."
+      "llm_disabled": "Lia has no Claude API key."
     }
   },
   "entity": {

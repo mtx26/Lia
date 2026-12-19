@@ -9,7 +9,7 @@ The Lia server listens on port 8000. Every endpoint except `/health` needs the h
 | `POST /v1/inbox` | Review the servers' questions ([inbox.md](inbox.md)). |
 | `GET /v1/conversations?user_id=` | The person's conversations. |
 | `GET /v1/history?user_id=&conversation_id=` | Every message of one conversation. |
-| `GET /v1/llm`, `PUT /v1/llm` | The Gemini model in use. |
+| `GET /v1/llm`, `PUT /v1/llm` | The Claude model in use. |
 | `GET /health` | `{"status": "ok"}`, no token. |
 
 ## POST /v1/conversation
@@ -41,7 +41,7 @@ it is sent once.
 
 | Case | Response |
 |---|---|
-| Gemini unavailable | `200`, `status: interrupted`, `error: llm_unavailable`. The reply says so. Nothing changed. |
+| Claude unavailable | `200`, `status: interrupted`, `error: llm_unavailable`. The reply says so. Nothing changed. |
 | Idempotency key reused for another message | `409`. |
 | No server reachable | `503`. |
 
@@ -65,5 +65,5 @@ model with one short request.
 
 | Case | Response |
 |---|---|
-| Gemini not configured | `409`. |
+| No Claude API key | `409`. |
 | Model unknown or not reachable | `422`. |
