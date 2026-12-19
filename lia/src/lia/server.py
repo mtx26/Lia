@@ -27,6 +27,7 @@ review's answer needs at least one; a person's (a button) is theirs and needs no
 """
 
 import logging
+import re
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
@@ -381,11 +382,16 @@ class Read:
     sent: list[str]
 
     def proves(self, proof: str) -> bool:
-        """The proof is in the result, and is not merely the model's own words given back (a
-        tool may repeat its arguments: « X » : unknown place)."""
-        return any(proof in text for text in self.texts) and not any(
-            proof in text for text in self.sent
-        )
+        """The proof is in the result, and says something besides the model's own words given
+        back (a tool may repeat its arguments: « X » : unknown place)."""
+        if not any(proof in text for text in self.texts):
+            return False
+        if any(proof.casefold() in text.casefold() for text in self.sent):
+            return False
+        rest = proof
+        for text in sorted(filter(str.strip, self.sent), key=len, reverse=True):
+            rest = re.sub(re.escape(text.strip()), " ", rest, flags=re.IGNORECASE)
+        return any(char.isalnum() for char in rest)
 
 
 def unproven(arguments: dict[str, Any], read: list[Read], *, required: bool) -> str | None:

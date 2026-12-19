@@ -172,7 +172,9 @@ def test_a_review_gives_no_advice_without_a_proof(
     assert note["message"] == EXAM["text"]
 
 
-@pytest.mark.parametrize("proof", ["Examen officiel", "42"])
+@pytest.mark.parametrize(
+    "proof", ["Examen officiel", "« Examen officiel »", "« Examen officiel » :", "42"]
+)
 def test_a_result_that_repeats_the_model_or_a_number_proves_nothing(
     tmp_path: Path, proof: str
 ) -> None:
