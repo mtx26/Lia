@@ -16,7 +16,8 @@ subject `questions`, which only Lia uses.
 
 Each entry is `{"message", "sujet", "title", "urgence", "data"}`, written by the service. Home
 Assistant sends it through `script.notifier`. The `data.tag` (for Tempo, `lia-tempo-<id>`) lets
-the next notification of the same question replace it.
+the next notification of the same question replace it. Its buttons and what a press does are in
+[notification-buttons.md](notification-buttons.md).
 
 ## Server protocol
 

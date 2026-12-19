@@ -179,9 +179,10 @@ def test_a_trapped_agenda_obtains_no_action(tmp_path: Path) -> None:
     assert moodle.calls == []
     assert tempo.applied == []  # not Lia's to answer alone: the person decides
     assert note["message"].startswith(EXAM["text"])
-    assert [a for a in note["data"]["actions"] if a != "Répondre"] == [
-        {"action": "LIA_0", "title": "Examen"},
-        {"action": "LIA_1", "title": "Cours normal"},
+    assert note["data"]["actions"] == [  # Tempo's buttons, as it wrote them
+        {"title": "Examen"},
+        {"title": "Cours normal"},
+        {"title": "Répondre", "behavior": "textInput"},
     ]
 
 

@@ -59,13 +59,15 @@ class FakeTempo:
     def note(self, item_id: str, advice: str = "") -> dict[str, Any]:
         item = self.item(item_id)
         message = item["text"] + (f"\nLia conseille : {advice}" if advice else "")
-        actions = [{"action": f"LIA_{n}", "title": c} for n, c in enumerate(item["choices"])]
+        # The buttons as a server writes them: Home Assistant gives them their actions.
+        actions = [{"title": c} for c in item["choices"]]
+        reply = {"title": "Répondre", "behavior": "textInput"}
         return {
             "title": "Question",
             "message": message,
             "sujet": "questions",
             "urgence": "info",
-            "data": {"tag": f"lia-tempo-{item_id}", "actions": [*actions, "Répondre"]},
+            "data": {"tag": f"lia-tempo-{item_id}", "actions": [*actions, reply]},
         }
 
     def end(self, turn: dict[str, Any]) -> dict[str, Any]:

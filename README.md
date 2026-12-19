@@ -114,6 +114,12 @@ reply is received once (the retry after a dropped connection only reads a reply 
 attempt never received). A malformed one is skipped and a missing gateway only logged: the
 reply is still spoken. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
+The servers' questions: on the event `lia_inbox` and once Home Assistant has started, the
+integration calls `POST /v1/inbox` (one call at a time) and sends the notifications. A button
+of a notification in a Lia thread says its title, or the text typed, to Lia in that thread, in
+the name of the person who pressed it ([docs/notification-buttons.md](docs/notification-buttons.md)).
+Assist cannot show a question as a separate message, so questions go by notification
+([docs/questions-in-assist.md](docs/questions-in-assist.md)).
 Lia's card (`custom:lia-card`) holds the person's conversations, like a chatbot (Lia 0.1.3 or
 later): a list (websocket `lia/conversations`), a « Nouvelle » button, and every message of the
 open conversation with its blocks (websocket `lia/history`), since Assist's dialog shows none. It

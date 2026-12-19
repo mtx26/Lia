@@ -52,6 +52,13 @@ async def core_components(hass: HomeAssistant) -> None:
     hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
 
 
+@pytest.fixture(autouse=True)
+def empty_inbox(aioclient_mock: AiohttpClientMocker) -> None:
+    """Lia has no question by default: the integration reviews them once started (a test that
+    needs questions clears the mocks first; the first match wins)."""
+    aioclient_mock.post(f"{BASE}/v1/inbox", json={"notify": []})
+
+
 @pytest.fixture
 def mock_config_entry() -> MockConfigEntry:
     """Return a Lia config entry."""
