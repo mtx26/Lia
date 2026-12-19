@@ -17,7 +17,7 @@ server then uses its default user.
 |---|---|
 | Lia's card | The conversation the card names (`lia-` and hexadecimal). |
 | A notification button | The question's thread, such as `lia-tempo-<id>`. |
-| Assist's dialog or voice | The person's last conversation. None yet: a new one. |
+| Assist's dialog or voice | The person's last conversation, never a question's thread. None yet: a new one. |
 
 The conversation is also the thread at the server. A request waiting for an answer is answered
 in the conversation where it was asked, not in another.

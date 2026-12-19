@@ -510,7 +510,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.9" },
 ]
-tempo = [{ name = "tempo-backend", git = "https://github.com/mtx26/Tempo?subdirectory=backend&tag=v0.15.0" }]
+tempo = [{ name = "tempo-backend", git = "https://github.com/mtx26/Tempo?subdirectory=backend&tag=v0.22.1" }]
 
 [[package]]
 name = "librt"
@@ -1123,13 +1123,12 @@ wheels = [
 
 [[package]]
 name = "tempo-backend"
-version = "0.15.0"
-source = { git = "https://github.com/mtx26/Tempo?subdirectory=backend&tag=v0.15.0#3c6ed6248351cedde62da7ee08072a49ec0991e0" }
+version = "0.22.1"
+source = { git = "https://github.com/mtx26/Tempo?subdirectory=backend&tag=v0.22.1#e56d4bc2a7c147c6031c78be9130a01fbe7b1488" }
 dependencies = [
     { name = "alembic" },
     { name = "astral" },
     { name = "fastapi" },
-    { name = "google-genai" },
     { name = "gtfs-realtime-bindings" },
     { name = "httpx2" },
     { name = "icalendar" },

@@ -53,7 +53,7 @@ sequenceDiagram
         Tempo-->>Lia: zero or one notification, tag lia-tempo-q1
     end
     Lia-->>HA: notify list
-    HA->>Phone: script.notifier, subject questions, buttons LIA_0_lia-tempo-q1
+    HA->>Phone: script.notifier, subject questions, buttons in thread lia-tempo-q1
     Person->>Phone: presses « Cours normal »
     Phone->>HA: mobile_app_notification_action
     HA->>Lia: POST /v1/conversation, text Cours normal, thread lia-tempo-q1, the person
@@ -68,18 +68,14 @@ while it was stopped fired no event.
 
 ## Guarantees
 
-| Guarantee | How it holds |
-|---|---|
-| One question, one notification | Tempo hands an item over once. Lia reviews one item at a time and keeps at most one notification per item. The integration makes one inbox call at a time and never retries it. |
-| One emitter per subject | Only Lia's integration sends `questions`. The gateway removes no duplicate, so none may be sent. |
-| A review cannot change anything | The model gets only the leading server's tools marked `lia/review`, its answer tool (`lia/proofs`), and the other servers' tools named in `LIA_REVIEW_TOOLS`. `readOnlyHint` is never trusted. Any other call is refused before a server is reached. |
-| No invented advice | The service writes all text. Lia adds only a choice and proofs. Lia refuses an answer whose proofs do not appear word for word in a successful tool result of the same turn. |
-| The service decides | What applies alone (Tempo's `LIA_AUTONOMY`) lives in the service. Lia keeps no rule. |
-| Imported content never speaks for the person | A press says only the button's title, or the text typed. Never the notification's text, which may quote an agenda or an e-mail. |
-| Gemini down, refusing or out of time | Lia calls `interrupt_turn`. The service sends its question as it is, with its own text and buttons. |
-| Lia or the service down | Nothing is sent. The questions wait in the service's inbox. The home's outage alert covers Lia. |
-| Reviews leave no memory | Nothing of a review is stored in Lia's conversations. |
-| One press, one notification | The reply replaces the question (same tag). A second tap during the answer is ignored. |
+| Guarantee | Why | Rules |
+|---|---|---|
+| One question, one notification | The gateway removes no duplicate, so none may be sent. The service hands a question over once, and only Lia sends it. | [One call at a time](notification-buttons.md#when-lia-reviews-the-questions) |
+| A review changes nothing | Nobody is there to agree, and the model reads imported text that may try to give it orders. | [Tools of a review turn](inbox.md#tools-of-a-review-turn) |
+| No advice without evidence | The person, or the service, decides on it. Lia writes nothing else: the text is the service's. | [Proof check](inbox.md#proof-check) |
+| The service decides | It alone knows what an answer does. Tempo keeps what Lia may answer alone in `LIA_AUTONOMY`. | [Server protocol](inbox.md#server-protocol) |
+| A failure delays a question, or sends it without advice | Each question still needs its answer, and a question handed over is not handed over again. | [Failures](inbox.md#failures) |
+| A press says only what the button shows | It is the person's decision, applied at once. Imported text must not speak for them. | [Buttons](notification-buttons.md#buttons) |
 
 ## Compatibility
 

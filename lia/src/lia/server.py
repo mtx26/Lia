@@ -22,14 +22,15 @@ A leading server may also hand over its questions (``inbox``, ``start_review``: 
 each is reviewed in a turn without a person (``app.py``), with only the tools it marks
 ``lia/review`` and those it marks ``lia/proofs``, plus a fixed list of the other servers' reads.
 A tool marked ``lia/proofs`` runs only when each of its ``proofs`` appears word for word in a
-result of the turn: the server's notification quotes them, so the model cannot invent one.
+result of the turn: the server's notification quotes them, so the model cannot invent one. A
+review's answer needs at least one; a person's (a button) is theirs and needs none.
 """
 
 import logging
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import httpx2
 from mcp import Client, MCPError
@@ -226,6 +227,32 @@ class ServerSession:
         return ServerTurn(self._name, self._client, prompt, more[TURN], served)
 
 
+class PlainServer(Protocol):
+    """What runs the plain tools of a server that does not lead the turn."""
+
+    name: str
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> Outcome: ...
+
+
+class OneCallServer:
+    """A plain server connected for each call alone (a review's). A connection that drops or
+    times out cancels everything run inside it: here only the call, which the model reads as
+    an error, never the review."""
+
+    def __init__(
+        self, name: str, connection: Callable[[], AbstractAsyncContextManager[ServerSession]]
+    ) -> None:
+        self.name, self._connection = name, connection
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
+        try:
+            async with self._connection() as session:
+                return await session.call(name, arguments)
+        except ServerUnavailableError as exc:
+            return Outcome({"ok": False, "error": str(exc)})
+
+
 def _refused(name: str, detail: str) -> RuntimeError:
     if CONFLICT in detail:
         return KeyReusedError(detail)
@@ -262,12 +289,16 @@ class Message:
         self,
         text: str,
         lead: ServerTurn | None,
-        plain: dict[str, ServerSession],
+        plain: Mapping[str, PlainServer],
         proofs: frozenset[str] = frozenset(),
+        *,
+        review: bool = False,
     ) -> None:
         self._text, self._lead, self._plain, self._proofs = text, lead, plain, proofs
-        self._quoted: list[str] = []
-        """Every text of the turn's results: what a proof may quote."""
+        self._review = review
+        """No person in the turn: an answer needs a proof, and only the leading server notifies."""
+        self._read: list[Read] = []
+        """The results a proof may quote."""
         self._changed = False
         self._display: list[dict[str, Any]] = []
         self._notify: list[dict[str, Any]] = []
@@ -281,11 +312,13 @@ class Message:
         return self._lead is not None and self._lead.ended()
 
     async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
-        if call.name in self._proofs and (missing := unproven(call.arguments, self._quoted)):
-            return {"ok": False, "error": missing}  # never sent to the server
+        if call.name in self._proofs:
+            if refused := unproven(call.arguments, self._read, required=self._review):
+                return {"ok": False, "error": refused}  # never sent to the server
+            return await self._act(call, calls)  # its result repeats the answer: no proof
         outcome = await self._act(call, calls)
         if outcome.get("ok") is not False and not self.ended():
-            self._quoted += texts(outcome)
+            self._read.append(Read(texts(outcome), texts(call.arguments)))
         return outcome
 
     async def _act(self, call: ToolCall, calls: int) -> dict[str, Any]:
@@ -296,7 +329,8 @@ class Message:
             plain = await session.call(call.name, call.arguments)
             self._changed |= plain.changed
             self._display += [{**block, "server": session.name} for block in plain.display]
-            self._notify += plain.notify
+            if not self._review:  # a review's only notification is the leading server's
+                self._notify += plain.notify
             return plain.result
         if self._lead is not None:
             outcome = await self._lead.act(call, calls)
@@ -339,17 +373,36 @@ def texts(value: Any) -> list[str]:
     return []
 
 
-def unproven(arguments: dict[str, Any], quoted: list[str]) -> str | None:
+@dataclass(frozen=True, slots=True)
+class Read:
+    """A successful result of the turn: its texts, and those the model sent to get it."""
+
+    texts: list[str]
+    sent: list[str]
+
+    def proves(self, proof: str) -> bool:
+        """The proof is in the result, and is not merely the model's own words given back (a
+        tool may repeat its arguments: « X » : unknown place)."""
+        return any(proof in text for text in self.texts) and not any(
+            proof in text for text in self.sent
+        )
+
+
+def unproven(arguments: dict[str, Any], read: list[Read], *, required: bool) -> str | None:
     """Why the call's ``proofs`` are refused, or None: each must be an extract, word for word,
-    of a result the model read in this turn (never an error, which may echo the model)."""
-    proofs = arguments.get("proofs", [])
+    of a result the model read in this turn (never an error, which may echo the model).
+    ``required``: at least one."""
+    proofs = arguments.get("proofs") or []
     if not isinstance(proofs, list) or not all(isinstance(proof, str) for proof in proofs):
         return "proofs : une liste d'extraits mot pour mot des résultats d'outils de ce tour"
+    if required and not proofs:
+        return "aucune preuve : cite un extrait exact d'un résultat d'outil, ou réponds sans avis."
     for proof in proofs:
-        if not proof.strip() or not any(proof in text for text in quoted):
+        if not proof.strip() or not any(result.proves(proof) for result in read):
             return (
                 f"preuve introuvable mot pour mot dans les résultats d'outils de ce tour : "
-                f"« {proof} ». Recopie un extrait exact, ou réponds sans avis."
+                f"« {proof} ». Recopie un extrait exact d'un texte (ni nombre, ni nom de champ, "
+                "ni tes propres arguments : relis sans ce filtre), ou réponds sans avis."
             )
     return None
 

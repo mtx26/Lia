@@ -29,8 +29,9 @@ import hmac
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
+from functools import partial
 from typing import Annotated, Any
 
 import httpx2
@@ -52,6 +53,8 @@ from lia.loop import (
 from lia.server import (
     KeyReusedError,
     Message,
+    OneCallServer,
+    PlainServer,
     ServerSession,
     ServerTurn,
     ServerUnavailableError,
@@ -87,6 +90,18 @@ class ConversationIn(BaseModel):
 class ModelChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: str | None = Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,60}$")
+
+
+def plain_tools[S: PlainServer](
+    servers: Mapping[str, tuple[S, Tools]], leads: list[str]
+) -> dict[str, S]:
+    """Who runs each tool of the servers that do not lead: as ``merge``, the first that serves
+    it."""
+    owner: dict[str, tuple[str, S]] = {}
+    for name, (server, tools) in servers.items():
+        for tool in tools.tools:
+            owner.setdefault(tool["name"], (name, server))
+    return {tool: server for tool, (name, server) in owner.items() if name not in leads}
 
 
 def unavailable(reason: str) -> Reply:
@@ -155,17 +170,19 @@ def create_app(
                 raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
         return reply
 
+    def _connection(name: str) -> AbstractAsyncContextManager[ServerSession]:
+        token = settings.server_tokens[name].get_secret_value()
+        return server(name, str(settings.servers[name]), token, settings.call_timeout_seconds)
+
     async def _connected(
         stack: AsyncExitStack,
     ) -> tuple[dict[str, tuple[ServerSession, Tools]], list[str]]:
         """The servers reached, with their tools, in order; and those out of reach."""
         sessions: dict[str, tuple[ServerSession, Tools]] = {}
         unreachable: list[str] = []
-        for name, url in settings.servers.items():
-            token = settings.server_tokens[name].get_secret_value()
-            timeout = settings.call_timeout_seconds
+        for name in settings.servers:
             try:
-                session = await stack.enter_async_context(server(name, str(url), token, timeout))
+                session = await stack.enter_async_context(_connection(name))
                 sessions[name] = (session, await session.tools())
             except (ServerUnavailableError, MCPError) as exc:  # its tools could not be listed
                 logger.warning("server %s unavailable: %s", name, exc)
@@ -173,16 +190,6 @@ def create_app(
         if not sessions:
             raise ServerUnavailableError(", ".join(unreachable) + " injoignable")
         return sessions, unreachable
-
-    def _plain(
-        sessions: dict[str, tuple[ServerSession, Tools]], leads: list[str]
-    ) -> dict[str, ServerSession]:
-        """Who runs each tool of the other servers: as ``merge``, the first that serves it."""
-        owner: dict[str, tuple[str, ServerSession]] = {}
-        for name, (session, server_tools) in sessions.items():
-            for tool in server_tools.tools:
-                owner.setdefault(tool["name"], (name, session))
-        return {tool: session for tool, (name, session) in owner.items() if name not in leads}
 
     async def _turn(body: ConversationIn, key: str | None, scope: str, thread: str) -> Reply:
         async with AsyncExitStack() as stack:
@@ -203,7 +210,7 @@ def create_app(
                 raise LLMUnavailableError(
                     "assistant Gemini non configuré (compte de service Vertex AI)"
                 )
-            turn = Message(body.text, lead, _plain(sessions, leads), tools.proofs)
+            turn = Message(body.text, lead, plain_tools(sessions, leads), tools.proofs)
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope, thread)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
@@ -220,31 +227,38 @@ def create_app(
                 raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
     async def _inbox() -> list[dict[str, Any]]:
+        """Each server is read, then each review run, in a connection of its own: a connection
+        that fails cancels what runs inside it, and the notifications of the questions already
+        handed over must not be lost with it (the servers never serve these again)."""
+        deadline = time.monotonic() + INBOX_SECONDS
+        listed: dict[str, Tools] = {}
+        unreachable: list[str] = []
+        waiting: list[tuple[str, dict[str, Any]]] = []
+        for name in settings.servers:
+            try:
+                async with _connection(name) as session:
+                    tools = await session.tools()
+                    # None to hand over without these tools (Tempo before 0.24).
+                    asks = tools.leads and tools.serves("inbox") and tools.serves("start_review")
+                    items = await session.inbox() if asks else []
+            except (ServerUnavailableError, MCPError) as exc:
+                logger.warning("server %s unavailable: %s", name, exc)
+                unreachable.append(name)
+                continue
+            listed[name] = tools
+            waiting += [(name, item) for item in items]
+        if not listed:
+            raise ServerUnavailableError(", ".join(unreachable) + " injoignable")
         notes: list[dict[str, Any]] = []
-        deadline, reviewed = time.monotonic() + INBOX_SECONDS, 0
-        async with AsyncExitStack() as stack:
-            sessions, unreachable = await _connected(stack)
-            for name, (session, tools) in sessions.items():
-                if not (tools.leads and tools.serves("inbox") and tools.serves("start_review")):
-                    continue  # no questions to hand over (Tempo before 0.24)
-                try:
-                    items = await session.inbox()
-                except (ServerUnavailableError, MCPError) as exc:
-                    logger.warning("inbox of %s unavailable: %s", name, exc)
-                    continue
-                for item in items:
-                    if reviewed and time.monotonic() > deadline:
-                        logger.info("inbox: out of time, the other questions wait")
-                        return notes
-                    notes += await _review(name, item, sessions, unreachable)
-                    reviewed += 1
+        for reviewed, (name, item) in enumerate(waiting):
+            if reviewed and time.monotonic() > deadline:
+                logger.info("inbox: out of time, the other questions wait")
+                break
+            notes += await _review(name, item, listed, unreachable)
         return notes
 
     async def _review(
-        lead: str,
-        item: dict[str, Any],
-        sessions: dict[str, tuple[ServerSession, Tools]],
-        unreachable: list[str],
+        lead: str, item: dict[str, Any], listed: dict[str, Tools], unreachable: list[str]
     ) -> list[dict[str, Any]]:
         """The notification ``lead`` asks to send for ``item`` after its review, if any. When
         the server fails, nothing: the question stays in its inbox (never sent twice)."""
@@ -252,21 +266,25 @@ def create_app(
         # leading server's tools need its own turn).
         given = {
             name: tools.reviewing(lead=name == lead, allowed=settings.review_tools)
-            for name, (_, tools) in sessions.items()
+            for name, tools in listed.items()
             if name == lead or not tools.leads
         }
         tools = merge(given, unreachable)
-        session = sessions[lead][0]
+        others = {
+            name: (OneCallServer(name, partial(_connection, name)), own)
+            for name, own in given.items()
+        }
         try:
-            started = await session.review(item, given[lead])
-            if isinstance(started, dict):  # answered at once (no longer open)
-                reply = started
-            else:
-                live = {name: (sessions[name][0], given[name]) for name in given}
-                plain = _plain(live, [lead])
-                reply = await _reviewed(Message("", started, plain, tools.proofs), tools)
-        except (ServerUnavailableError, KeyReusedError, MCPError, httpx2.HTTPError, OSError) as exc:
-            logger.warning("review of %s item %s failed: %s", lead, item.get("id"), exc)
+            async with _connection(lead) as session:
+                started = await session.review(item, given[lead])
+                if isinstance(started, dict):  # answered at once (no longer open)
+                    reply = started
+                else:
+                    plain = plain_tools(others, [lead])
+                    turn = Message("", started, plain, tools.proofs, review=True)
+                    reply = await _reviewed(turn, tools)
+        except Exception as exc:  # whatever it is: the notifications before it must go out
+            logger.warning("review of %s item %s failed: %r", lead, item.get("id"), exc)
             return []
         notes = [note for note in reply.get("notify") or [] if isinstance(note, dict)]
         if len(notes) > 1:  # one question, one notification

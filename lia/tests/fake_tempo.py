@@ -10,7 +10,7 @@ from typing import Any
 from mcp import Client, types
 from mcp.server.lowlevel import Server
 
-from lia.server import ServerSession, ServerUnavailableError
+from lia.server import ServerSession, ServerUnavailableError, _single
 
 OBJECT = {"type": "object"}
 AUTONOMY = {"Examen"}
@@ -38,18 +38,24 @@ class FakeTempo:
         self.applied: list[tuple[str, str]] = []
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.notes_per_end = 1
+        self.fails: set[tuple[str, str]] = set()
+        """(tool, item): the calls of a review that fail."""
 
     def tools(self) -> list[types.Tool]:
         protocol = ["start_turn", "end_turn", "interrupt_turn"]
-        if self.serves_inbox:
+        read: dict[str, bool] = {}
+        answer: list[types.Tool] = []
+        if self.serves_inbox:  # 0.22 has neither the marks nor the answer
             protocol += ["inbox", "start_review"]
+            read = {"lia/review": True}
+            answer = [_tool("answer_question", **{"lia/first": True, "lia/proofs": True})]
         return [
-            _tool("get_agenda", **{"lia/review": True}),
-            _tool("list_places", **{"lia/review": True}),
+            _tool("get_agenda", **read),
+            _tool("list_places", **read),
             _tool("delete_activity"),
             _tool("decide_proposal", **{"lia/first": True}),
             _tool("clarify_request"),
-            _tool("answer_question", **{"lia/first": True, "lia/proofs": True}),
+            *answer,
             *(_tool(name, **{"lia/protocol": True}) for name in protocol),
         ]
 
@@ -98,11 +104,15 @@ class FakeTempo:
             self.calls.append((name, arguments))
             meta: dict[str, Any] = dict(params.meta or {})
             turn: dict[str, Any] = dict(meta.get("lia/turn") or {})
+            given = arguments["item"]["id"] if name == "start_review" else turn.get("review")
+            item_id = str(given)
+            if (name, item_id) in self.fails:
+                text = types.TextContent(type="text", text="Internal Server Error")
+                return types.CallToolResult(content=[text], isError=True)
             if name == "inbox":
                 waiting = [item for item in self.items if item["id"] not in self.handed]
                 return _result({"items": waiting})
             if name == "start_review":
-                item_id = arguments["item"]["id"]
                 if item_id in self.handed:  # no longer open: nothing to send
                     return _result({}, {"lia/reply": {"reply": "", "notify": []}})
                 turn = {"review": item_id, "thread": "", "answer": None}
@@ -118,9 +128,13 @@ class FakeTempo:
                 return _result({}, {"lia/reply": self.end(turn)})
             if name == "answer_question":
                 turn["answer"] = [arguments["choice"], arguments.get("proofs", [])]
-                return _result({"ok": True}, {"lia/turn": turn})
+                repeated = f"choix retenu : {arguments['choice']}"
+                return _result({"ok": True, "detail": repeated}, {"lia/turn": turn})
             if name == "get_agenda":
                 return _result({"ok": True, "events": [{"title": self.agenda}]}, {"lia/turn": turn})
+            if name == "list_places":  # repeats the model's words, as Tempo's unknown place
+                detail = f"« {arguments.get('query')} » : lieu introuvable"
+                return _result({"ok": True, "count": 42, "detail": detail}, {"lia/turn": turn})
             return _result({"ok": True, "done": name}, {"lia/turn": turn})
 
         return Server("fake-tempo", on_list_tools=list_tools, on_call_tool=call_tool)
@@ -156,7 +170,10 @@ def connecting(
     async def connect(name: str, url: str, token: str, timeout: float) -> AsyncIterator[Any]:
         if name not in servers:
             raise ServerUnavailableError(f"{name} injoignable")
-        async with Client(servers[name].server()) as client:
-            yield ServerSession(name, client)
+        try:
+            async with Client(servers[name].server()) as client:
+                yield ServerSession(name, client)
+        except BaseExceptionGroup as group:  # as ``connect``
+            raise _single(name, group) from None
 
     return connect

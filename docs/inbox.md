@@ -44,10 +44,18 @@ The server that serves `inbox` and `start_review` leads each review. Both are tu
 
 ## Proof check
 
-A tool marked `lia/proofs` runs only if every string of its `proofs` argument appears word for
-word in a successful tool result of the same turn. Otherwise Lia returns an error to the model
-and does not call the server. The check also applies in conversations. The prompt, Lia's errors
-and failed results never count as proof.
+Lia checks the `proofs` argument of a tool marked `lia/proofs`. When a proof is refused, Lia
+returns an error to the model and does not call the server.
+
+| Rule | Detail |
+|---|---|
+| Word for word | Each proof is an extract of one text value in a successful tool result of the same turn. |
+| Never proof | The prompt, errors and failed results, numbers, field names, the result of a `lia/proofs` tool. |
+| Not the model's own words | A result proves nothing that the model sent whole in that call's arguments, since a tool may repeat them. The same text read by another call counts. |
+| At least one, in a review | Without proof there is no advice. In a conversation the answer is the person's: an empty list is accepted. |
+
+The check proves that a text was read, not that it is relevant. The service shows the proof to
+the person.
 
 ## Failures
 
@@ -55,7 +63,12 @@ and failed results never count as proof.
 |---|---|
 | Gemini not configured, down, refusing, or another error of the model | `interrupt_turn`: the service sends its question as it is. |
 | Review budget spent (90 s, as a message), or the model's answer cut or empty | `interrupt_turn`. |
-| The service fails during the review | Nothing is sent. The question stays in its inbox. |
+| Another server fails or times out during the review | The model reads an error and goes on. |
+| The leading server fails or times out during the review | Nothing is sent for this question, which stays in the server's inbox. The other questions go on. |
 | Reviews take more than 90 s in one call | No new review starts. The rest waits for the next call. |
+
+Each review has its own connection, so a lost one never takes the notifications of the others
+with it. In a review, only the leading server notifies: `lia/notify` from another server's tool
+is ignored.
 
 One review runs at a time. Nothing of a review is kept in Lia's conversations.
