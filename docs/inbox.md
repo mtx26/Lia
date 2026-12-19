@@ -2,7 +2,8 @@
 
 A service can hand its open questions to Lia. Lia reviews each one in a turn without a person.
 The service then decides what happens and writes the notification. Lia sends it under the
-subject `questions`, which only Lia uses.
+subject `questions`, which only Lia uses. The whole flow and its guarantees are in
+[questions.md](questions.md).
 
 ## Endpoint
 
@@ -53,40 +54,8 @@ and failed results never count as proof.
 | Case | What Lia does |
 |---|---|
 | Gemini not configured, down, refusing, or another error of the model | `interrupt_turn`: the service sends its question as it is. |
-| Review budget spent (90 s, as a message) | `interrupt_turn`. |
+| Review budget spent (90 s, as a message), or the model's answer cut or empty | `interrupt_turn`. |
 | The service fails during the review | Nothing is sent. The question stays in its inbox. |
 | Reviews take more than 90 s in one call | No new review starts. The rest waits for the next call. |
 
 One review runs at a time. Nothing of a review is kept in Lia's conversations.
-
-## Flow
-
-```mermaid
-sequenceDiagram
-    participant HA as Home Assistant
-    participant Lia
-    participant Tempo
-    participant Model as Gemini
-    HA->>Lia: POST /v1/inbox
-    Lia->>Tempo: inbox
-    Tempo-->>Lia: items
-    loop each item, one at a time
-        Lia->>Tempo: start_review(item)
-        Tempo-->>Lia: prompt, lia/turn
-        loop until the model answers or the budget is spent
-            Lia->>Model: prompt, review tools
-            Model-->>Lia: tool calls
-            Lia->>Tempo: read tools (lia/review)
-            Lia->>Lia: check proofs of answer_question
-            Lia->>Tempo: answer_question(choice, proofs)
-        end
-        alt the model finished
-            Lia->>Tempo: end_turn
-        else Gemini down, out of time, error
-            Lia->>Tempo: interrupt_turn
-        end
-        Tempo-->>Lia: reply with notify (0 or 1)
-    end
-    Lia-->>HA: {"notify": [...]}
-    HA->>HA: script.notifier, subject questions
-```

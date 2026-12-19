@@ -18,7 +18,7 @@ DEFAULT_TIMEOUT_SECONDS: Final = 15
 LLM_PROBE_SECONDS: Final = 40
 """Lia tests the chosen model with one short request before saving it."""
 CONVERSATION_TIMEOUT_SECONDS: Final = 150
-"""Lia stops starting model calls after 60 s; a long last call to a server and the final answer
+"""Lia stops starting model calls after 90 s; a long last call to a server and the final answer
 still fit: the user hears the real outcome."""
 
 NOTIFY_SCRIPT: Final = ("script", "notifier")

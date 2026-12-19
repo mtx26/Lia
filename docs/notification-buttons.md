@@ -48,20 +48,4 @@ agenda title, that must not speak in the person's name.
 
 Each press gives exactly one notification, which replaces the previous one of the thread.
 
-```mermaid
-sequenceDiagram
-    actor Person
-    participant Phone
-    participant HA as Home Assistant (Lia integration)
-    participant Lia
-    participant Tempo
-    Phone->>HA: mobile_app_notification_action LIA_1_lia-tempo-q1
-    HA->>HA: title of button 1 in thread lia-tempo-q1
-    HA->>Lia: POST /v1/conversation "Cours normal", lia-tempo-q1, user
-    Lia->>Tempo: turn in thread lia-tempo-q1, answer_question
-    Tempo-->>Lia: reply, notify (tag lia-tempo-q1)
-    Lia-->>HA: reply, notify
-    HA->>HA: lia_reply
-    HA->>Phone: script.notifier, tag lia-tempo-q1 (replaces the question)
-    Note over Person,Phone: One notification per press
-```
+The whole flow, from the inbox to the press, is drawn in [questions.md](questions.md).
