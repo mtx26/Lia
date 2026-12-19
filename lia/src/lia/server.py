@@ -27,7 +27,7 @@ review's answer needs at least one; a person's (a button) is theirs and needs no
 """
 
 import logging
-import re
+import unicodedata
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
@@ -374,6 +374,15 @@ def texts(value: Any) -> list[str]:
     return []
 
 
+MEANINGFUL = 3
+"""A shorter argument (an id, a letter) is found by chance in any text, and says nothing."""
+
+
+def plain(text: str) -> str:
+    """The text as compared: a tool may repeat an argument in another case or spacing."""
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
 @dataclass(frozen=True, slots=True)
 class Read:
     """A successful result of the turn: its texts, and those the model sent to get it."""
@@ -382,16 +391,16 @@ class Read:
     sent: list[str]
 
     def proves(self, proof: str) -> bool:
-        """The proof is in the result, and says something besides the model's own words given
-        back (a tool may repeat its arguments: « X » : unknown place)."""
-        if not any(proof in text for text in self.texts):
+        """The proof is in a text of the result that owes nothing to the model: a tool may repeat
+        its arguments (« X » : unknown place), so a text holding something the model sent proves
+        nothing, and neither does a part of what it sent."""
+        sent = [plain(text) for text in self.sent]
+        if any(plain(proof) in text for text in sent):
             return False
-        if any(proof.casefold() in text.casefold() for text in self.sent):
-            return False
-        rest = proof
-        for text in sorted(filter(str.strip, self.sent), key=len, reverse=True):
-            rest = re.sub(re.escape(text.strip()), " ", rest, flags=re.IGNORECASE)
-        return any(char.isalnum() for char in rest)
+        own = [text for text in sent if len(text) >= MEANINGFUL]
+        return any(
+            proof in text and not any(words in plain(text) for words in own) for text in self.texts
+        )
 
 
 def unproven(arguments: dict[str, Any], read: list[Read], *, required: bool) -> str | None:

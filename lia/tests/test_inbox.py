@@ -173,15 +173,17 @@ def test_a_review_gives_no_advice_without_a_proof(
 
 
 @pytest.mark.parametrize(
-    "proof", ["Examen officiel", "« Examen officiel »", "« Examen officiel » :", "42"]
+    "proof",
+    ["Examen officiel", "« Examen officiel »", "Examen officiel » : l", "lieu introuvable", "42"],
 )
+@pytest.mark.parametrize("query", ["Examen officiel", "examen  OFFICIEL"])
 def test_a_result_that_repeats_the_model_or_a_number_proves_nothing(
-    tmp_path: Path, proof: str
+    tmp_path: Path, proof: str, query: str
 ) -> None:
     """The model asks for a place named as the proof it wants; the tool says « … » unknown."""
     tempo = FakeTempo([EXAM])
     chat = ScriptedChat(
-        calls(("list_places", {"query": "Examen officiel"})),
+        calls(("list_places", {"query": query})),
         calls(("answer_question", {"choice": "Examen", "proofs": [proof]})),
         says("?"),
     )
@@ -190,18 +192,16 @@ def test_a_result_that_repeats_the_model_or_a_number_proves_nothing(
     assert "answer_question" not in told(tempo)
 
 
-def test_a_title_found_by_its_name_is_a_proof_once_read_without_it(tmp_path: Path) -> None:
-    """Part of what was asked for is enough; the whole of it must come from another read."""
+@pytest.mark.parametrize("asked", ["chimie", "Partiel de chimie"])
+def test_a_title_found_by_its_name_is_a_proof_once_read_without_it(
+    tmp_path: Path, asked: str
+) -> None:
     answer = calls(("answer_question", {"choice": "Examen", "proofs": ["Partiel de chimie"]}))
-    for step, (asked, accepted) in enumerate((("chimie", True), ("Partiel de chimie", False))):
-        tempo = FakeTempo([EXAM])
-        chat = ScriptedChat(calls(("get_agenda", {"text": asked})), answer, says("?"))
-        inbox(lia(tmp_path / str(step), chat, tempo))
-        assert chat.results[1][0][1]["ok"] is accepted
     chat = ScriptedChat(
-        calls(("get_agenda", {"text": "Partiel de chimie"}), ("get_agenda", {})), answer, says("?")
+        calls(("get_agenda", {"text": asked})), answer, calls(("get_agenda", {})), answer, says("?")
     )
-    inbox(lia(tmp_path / "again", chat, tempo := FakeTempo([EXAM])))
+    inbox(lia(tmp_path, chat, tempo := FakeTempo([EXAM])))
+    assert [chat.results[step][0][1]["ok"] for step in (1, 3)] == [False, True]
     assert tempo.applied == [("q1", "Examen")]
 
 
