@@ -166,7 +166,7 @@ The settings of Tempo's images (`TEMPO_*` variables and `tempo_*` secrets) are d
 | `TEMPO_VERSION`, `TEMPO_REGISTRY` (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`) | all Tempo services | Release of the `tempo-backend` and `tempo-routing` images; their registry; port published by `api` on the node. |
 | `LIA_VERSION`, `LIA_PORT` (default `18001`), secrets `tempo_lia_token`, `lia_ha_token` and `lia_coachbox_token` | lia (and api, coachbox) | Release of the `lia` image; port published by `lia` on the node, for Home Assistant. `LIA_SERVERS` is set in the stack (`tempo`: `http://api:8000/mcp`, `coachbox`: `http://coachbox:8000/mcp`); Tempo's `tempo_lia_token` is mounted in `api` and, as `lia_tempo_token`, in `lia`; `lia_coachbox_token` in `lia` and, as `coachbox_lia_token`, in `coachbox`; `lia_ha_token` is the token of Lia's Home Assistant integration; `tempo_gcp_credentials` is mounted as `lia_gcp_credentials` (Gemini, project `TEMPO_VERTEX_PROJECT_ID`). |
 | `COACHBOX_PORT` (default `18002`), secret `coachbox_ha_token` | coachbox | Port published by `coachbox` on the node, for its Home Assistant integration (notification of a coach plan not imported, `GET /v1/problems`); the token of that integration. |
-| `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`, `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`, secret `coachbox_imap_password` | coachbox | Coach e-mail service (see the coachbox README): image version; IMAP mailbox, read in read-only mode; exact address of the coach; receiving server whose DMARC/DKIM verdict alone is trusted (first word of its `Authentication-Results` header, for example `mx.google.com`); ISO 8601 date-time with time zone before which no sent e-mail is read (mandatory in the stack: the time Tempo without e-mails was deployed, see [step 12](#swarm-deployment-portainer); an empty value prevents coachbox from starting); application password of the mailbox. The stack also gives it `COACHBOX_TEMPO_URL` (`http://api:8000`), `tempo_api_token` mounted as `coachbox_tempo_token`, `TEMPO_VERTEX_PROJECT_ID`, and `tempo_gcp_credentials` mounted as `coachbox_gcp_credentials`. |
+| `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`, `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`, secret `coachbox_imap_password` | coachbox | Coach e-mail service (see the coachbox README): image version; IMAP mailbox, read in read-only mode; exact address of the coach; receiving server whose DMARC/DKIM verdict alone is trusted (first word of its `Authentication-Results` header, for example `mx.google.com`); ISO 8601 date-time with time zone before which no sent e-mail is read (mandatory in the stack: the time Tempo without e-mails was deployed, see [step 12](#swarm-deployment-portainer); an empty value prevents coachbox from starting); application password of the mailbox. The stack also gives it `COACHBOX_TEMPO_URL` (`http://api:8000`), `tempo_coachbox_token` mounted as `coachbox_tempo_token` (it writes only the elements of the `coach` source), `TEMPO_VERTEX_PROJECT_ID`, and `tempo_gcp_credentials` mounted as `coachbox_gcp_credentials`. |
 
 ## Swarm deployment (Portainer)
 
@@ -198,7 +198,7 @@ to mount.
    (the password of the mailbox read by coachbox) must exist first. Then
    `sh deploy/push_secrets.sh <ssh host>` creates them on the server through SSH standard input
    (no value is displayed; existing secrets are kept): `tempo_owner_db_password`,
-   `tempo_owner_database_url`, `tempo_api_token`, `tempo_calendar_token`,
+   `tempo_owner_database_url`, `tempo_api_token`, `tempo_ha_token`, `tempo_coachbox_token`, `tempo_calendar_token`,
    `tempo_bmc_partner_key`, `tempo_gcp_credentials`, `coachbox_imap_password`,
    `tempo_lia_token`, `lia_ha_token`, `lia_coachbox_token` and `coachbox_ha_token`. There is a
    single PostgreSQL role, `tempo_owner`, which owns the schema: `migrate`, `api` and `worker`
@@ -223,7 +223,7 @@ to mount.
 7. **Home Assistant**: in HACS, add the custom repository
    `https://github.com/mtx26/Tempo` (category *Integration*), download "Tempo",
    restart, then add the Tempo integration: URL `http://<server IP>:18000`, token =
-   `deploy/secrets/swarm/tempo_api_token`, "Verify SSL certificate" unchecked (internal network),
+   `deploy/secrets/swarm/tempo_ha_token`, "Verify SSL certificate" unchecked (internal network),
    then the phone's `device_tracker`. Then, in the integration options (*Configure*), paste the
    university timetable iCal URL (https).
 8. **Upgrade**: once the `vX.Y.Z` release of Tempo is published, take a backup, then *Update
@@ -246,9 +246,11 @@ to mount.
    `https://<host>/calendar/<tempo_calendar_token>.ics` (*Settings > Calendar > Accounts > Add
    Account > Other > Add Subscribed Calendar*). The URL is the secret: regenerating it means a
    new secret and a new subscription.
-10. **Changing the API token**: only one token is accepted. Create the new secret, mount it as
-    `tempo_api_token` in `api` and as `coachbox_tempo_token` in `coachbox` (*Update the stack*),
-    then enter it in Home Assistant (reauthentication). The old token stops working immediately.
+10. **Changing a token**: each client has its own token (`tempo_ha_token` for Home Assistant,
+    `tempo_coachbox_token` for coachbox, mounted as `coachbox_tempo_token`). Create the new secret
+    under a new name, point the stack at it (*Update the stack*), then, for Home Assistant, enter
+    it in the integration (reauthentication). The old token stops working immediately.
+    `tempo_api_token` stays required by Tempo but no client uses it.
 11. **Switching from a two-role stack** (`tempo-postgres` image, application role `tempo_app`):
     take a backup, then *Update the stack* with the new `deploy/stack.yml` and the new
     `TEMPO_VERSION`. Nothing else is required. The `pgdata` volume is reused as is by

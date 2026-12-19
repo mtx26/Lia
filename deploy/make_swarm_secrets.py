@@ -45,6 +45,8 @@ def main() -> int:
         f"postgresql+psycopg://tempo_owner:{owner}@postgres:5432/tempo",
     )
     write_once("tempo_api_token", secrets.token_urlsafe(32))
+    write_once("tempo_ha_token", secrets.token_urlsafe(32))
+    write_once("tempo_coachbox_token", secrets.token_urlsafe(32))
     write_once("tempo_calendar_token", secrets.token_urlsafe(32))
     write_once("tempo_lia_token", secrets.token_urlsafe(32))
     write_once("lia_ha_token", secrets.token_urlsafe(32))

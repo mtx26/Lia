@@ -81,6 +81,8 @@ services:
     # tempo_calendar_token: secret path of the read-only iCalendar feed /calendar/<token>.ics.
     secrets:
       - tempo_api_token
+      - tempo_ha_token
+      - tempo_coachbox_token
       - tempo_calendar_token
       - {source: tempo_owner_database_url, target: tempo_database_url}
       - tempo_gcp_credentials
@@ -144,7 +146,7 @@ services:
       COACHBOX_VERTEX_PROJECT_ID: ${TEMPO_VERTEX_PROJECT_ID:?set TEMPO_VERTEX_PROJECT_ID}
     secrets:
       - coachbox_imap_password
-      - {source: tempo_api_token, target: coachbox_tempo_token}
+      - {source: tempo_coachbox_token, target: coachbox_tempo_token}
       - {source: tempo_gcp_credentials, target: coachbox_gcp_credentials}
       - {source: lia_coachbox_token, target: coachbox_lia_token}
       - coachbox_ha_token
@@ -293,6 +295,8 @@ secrets:
   tempo_owner_db_password: {external: true}
   tempo_owner_database_url: {external: true}
   tempo_api_token: {external: true}
+  tempo_ha_token: {external: true}
+  tempo_coachbox_token: {external: true}
   tempo_calendar_token: {external: true}
   tempo_bmc_partner_key: {external: true}
   tempo_gcp_credentials: {external: true}
