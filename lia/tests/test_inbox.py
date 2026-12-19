@@ -35,7 +35,12 @@ EXAM = {
         "Cours normal",
     ],
 }
-CLASS = {"id": "q2", "type": "attendance", "text": "Tu vas au cours ?", "choices": []}
+CLASS = {
+    "id": "q2",
+    "type": "attendance",
+    "text": "Tu vas au cours ?",
+    "choices": ["J'y vais", "Je n'y vais pas"],
+}
 PLACE = {"id": "q3", "type": "place", "text": "Où est le B12 ?", "choices": []}
 MOODLE: dict[str, dict[str, Any]] = {
     "moodle_deadlines": {"ok": True, "deadlines": []},
@@ -465,6 +470,22 @@ def test_a_button_is_applied_by_tempo_without_the_model(
     (note,) = reply["notify"]
     assert note["data"]["tag"] == THREAD
     assert note["message"] == reply["reply"] == "Réponse appliquée : Cours normal"
+
+
+def test_a_thread_whose_server_is_away_does_not_go_to_the_model(tmp_path: Path) -> None:
+    """Only that server can apply the button: 503, and Home Assistant shows the question again
+    with its buttons. The other servers being there changes nothing."""
+    tempo, chat = FakeTempo([EXAM]), ScriptedChat()
+    press = PRESS | {"conversation_id": "lia-away-q1"}
+    assert lia(tmp_path, chat, tempo).post("/v1/conversation", json=press).status_code == 503
+    assert chat.opened == [] and told(tempo) == []
+
+
+def test_a_question_without_choices_is_sent_without_the_model(tmp_path: Path) -> None:
+    """The service replies to ``start_review`` at once: there is nothing to advise."""
+    tempo, chat = FakeTempo([PLACE]), ScriptedChat()
+    (note,) = inbox(lia(tmp_path, chat, tempo))
+    assert note["data"]["tag"] == "lia-tempo-q3" and chat.opened == []
 
 
 def test_a_button_pressed_is_in_the_thread_s_history_once(tmp_path: Path) -> None:

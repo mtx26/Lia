@@ -26,15 +26,16 @@ REPLY_BUTTON = {"title": "Répondre", "behavior": "textInput"}
 
 
 def answers(result: dict[str, Any]) -> list[dict[str, str]]:
-    """The buttons of Lia's reply: the answers its blocks offer (« Accepter », « Refuser » under
-    a change to confirm, as on Lia's card), then « Répondre »."""
-    labels = [
-        str(action["label"])
+    """The buttons of Lia's reply: the words its blocks say (« oui », « non » under a change to
+    confirm, as on Lia's card), then « Répondre ». Not their labels: « Accepter » may be a choice
+    of the thread's question, which the service would apply instead of the change."""
+    words = [
+        str(action["say"])
         for block in result.get("display") or []
         for action in block.get("actions") or []
-        if action.get("label")
+        if action.get("say")
     ]
-    return [*({"title": label} for label in dict.fromkeys(labels)), REPLY_BUTTON]
+    return [*({"title": word} for word in dict.fromkeys(words)), REPLY_BUTTON]
 
 
 class Inbox:

@@ -131,6 +131,9 @@ class FakeTempo:
             if name == "start_review":
                 if item_id in self.handed:  # no longer open: nothing to send
                     return _result({}, {"lia/reply": {"reply": "", "notify": []}})
+                if not self.item(item_id)["choices"]:  # nothing to advise: sent as it is
+                    self.handed.add(item_id)
+                    return _result({}, {"lia/reply": {"reply": "", "notify": [self.note(item_id)]}})
                 turn = {"review": item_id, "thread": "", "answer": None}
                 return _result(
                     {"prompt": f"[revue] {self.item(item_id)['text']}"}, {"lia/turn": turn}

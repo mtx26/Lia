@@ -238,7 +238,8 @@ async def test_without_a_notification_for_the_thread_lia_s_reply_replaces_it(
 async def test_a_change_left_to_confirm_is_confirmed_on_the_phone(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """The answers of the reply's blocks, as on Lia's card, then « Répondre »."""
+    """The words the reply's blocks say, as on Lia's card, then « Répondre ». Never their labels:
+    « Accepter » may be a choice of the thread's question, which the service applies at once."""
     sent = await asked(hass, aioclient_mock)
     preview = {
         "reply": "Je déplace la séance, d'accord ?",
@@ -255,12 +256,10 @@ async def test_a_change_left_to_confirm_is_confirmed_on_the_phone(
     }
     lia_answers(aioclient_mock, conversation=preview)
     await press(hass, button(sent[0], "Répondre"), "Après 18 h")
-    assert titles(sent[1]) == ["Accepter", "Refuser", "Répondre"]
+    assert titles(sent[1]) == ["oui", "non", "Répondre"]
     lia_answers(aioclient_mock, conversation={"reply": "C'est fait."})
-    await press(hass, button(sent[1], "Accepter"))
-    assert told(aioclient_mock) == [
-        {"text": "Accepter", "conversation_id": THREAD, "user_id": "u1"}
-    ]
+    await press(hass, button(sent[1], "oui"))
+    assert told(aioclient_mock) == [{"text": "oui", "conversation_id": THREAD, "user_id": "u1"}]
 
 
 @pytest.mark.parametrize(

@@ -199,6 +199,9 @@ def create_app(
     async def _turn(body: ConversationIn, key: str | None, scope: str, thread: str) -> Reply:
         async with AsyncExitStack() as stack:
             sessions, unreachable = await _connected(stack)
+            for name in unreachable:
+                if thread.startswith(f"lia-{name}-"):  # its question: only it can apply the answer
+                    raise ServerUnavailableError(f"{name} injoignable")
             leads = [name for name, (_, tools) in sessions.items() if tools.leads]
             for name in leads[1:]:  # its tools need its own turn
                 logger.warning("server %s left out: %s already leads the turn", name, leads[0])

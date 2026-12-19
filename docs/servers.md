@@ -9,7 +9,7 @@ servers' instructions and tools. A service needs nothing else to work with Lia.
 |---|---|
 | Instructions | Each server's MCP instructions. With several servers, one section per server. |
 | Tool names | A name already served by an earlier server is left out. |
-| Unreachable server | Skipped and named to the model. All unreachable: `503`. |
+| Unreachable server | Skipped and named to the model. All unreachable, or the one that owns the thread (`lia-<name>-…`): `503`. |
 | Connection | One server after another, each within `LIA_CALL_TIMEOUT_SECONDS`. |
 
 ## Leading server

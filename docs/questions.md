@@ -11,7 +11,10 @@ happens:
 |---|---|
 | The question is no longer relevant | Nothing. |
 | The service lets Lia answer alone, and Lia has proof | A silent notification with the proof and a button to correct it. |
-| Anything else | One notification: the question, Lia's advice with its proof, and buttons. |
+| Anything else | One notification: the question, Lia's advice if it has proof, and buttons. |
+
+The service may reply at once when there is nothing to advise, such as a question without
+choices. Its notification is then sent without a review.
 
 ## Who does what
 
