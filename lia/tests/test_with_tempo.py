@@ -133,6 +133,7 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     preview = say(client, "Ajoute le lieu Campus", "lia-a")
     assert preview["status"] == "pending_confirmation", preview
     assert preview["used_llm"] and not preview["changed"]
+    # Tempo 0.24 also marks ``answer_question``: kept for reviews, not in a conversation.
     assert chat.tools is not None and chat.tools.first == frozenset({"decide_proposal"})
     assert chat.model == "claude-test"
     assert "campus" not in places(tempo)

@@ -104,6 +104,11 @@ def plain_tools[S: PlainServer](
     return {tool: server for tool, (name, server) in owner.items() if name not in leads}
 
 
+def _answer(reply: Reply) -> tuple[str, list[Any] | None]:
+    """What the history keeps of a reply: its text and its blocks."""
+    return str(reply["reply"]), reply.get("display")
+
+
 def unavailable(reason: str) -> Reply:
     """Claude could not answer: nothing was changed, the user is told so."""
     return {
@@ -194,25 +199,31 @@ def create_app(
     async def _turn(body: ConversationIn, key: str | None, scope: str, thread: str) -> Reply:
         async with AsyncExitStack() as stack:
             sessions, unreachable = await _connected(stack)
+            for name in unreachable:
+                if thread.startswith(f"lia-{name}-"):  # its question: only it can apply the answer
+                    raise ServerUnavailableError(f"{name} injoignable")
             leads = [name for name, (_, tools) in sessions.items() if tools.leads]
             for name in leads[1:]:  # its tools need its own turn
                 logger.warning("server %s left out: %s already leads the turn", name, leads[0])
                 del sessions[name]
+            sessions = {name: (session, own.talking()) for name, (session, own) in sessions.items()}
             tools = merge({name: tools for name, (_, tools) in sessions.items()}, unreachable)
             lead: ServerTurn | None = None
             if leads:
                 session, lead_tools = sessions[leads[0]]
                 started = await session.start(body.text, thread, body.user_id, key, lead_tools)
-                if isinstance(started, dict):  # already answered (the history has it)
-                    return shown(started, [leads[0]])
+                if isinstance(started, dict):  # a button applied, or the same message again
+                    reply = shown(started, [leads[0]])
+                    store.remember(scope, thread, body.text, *_answer(reply), once=True)
+                    return reply
                 lead = started
             if client is None:
                 raise LLMUnavailableError(NO_KEY)
-            turn = Message(body.text, lead, plain_tools(sessions, leads), tools.proofs)
+            turn = Message(body.text, lead, plain_tools(sessions, leads))
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope, thread)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
-        store.remember(scope, thread, body.text, str(reply["reply"]), reply.get("display"))
+        store.remember(scope, thread, body.text, *_answer(reply))
         return reply
 
     @app.post("/v1/inbox", dependencies=[Depends(require_token)])

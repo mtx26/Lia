@@ -35,7 +35,12 @@ EXAM = {
         "Cours normal",
     ],
 }
-CLASS = {"id": "q2", "type": "attendance", "text": "Tu vas au cours ?", "choices": []}
+CLASS = {
+    "id": "q2",
+    "type": "attendance",
+    "text": "Tu vas au cours ?",
+    "choices": ["J'y vais", "Je n'y vais pas"],
+}
 PLACE = {"id": "q3", "type": "place", "text": "Où est le B12 ?", "choices": []}
 MOODLE: dict[str, dict[str, Any]] = {
     "moodle_deadlines": {"ok": True, "deadlines": []},
@@ -207,18 +212,16 @@ def test_a_title_found_by_its_name_is_a_proof_once_read_without_it(
 
 
 def test_an_answer_s_own_result_proves_nothing(tmp_path: Path) -> None:
-    """In a conversation, an answer without proof is the person's; its result repeats it, and
-    must not prove the next one."""
+    """The result of an answer repeats it, and must not prove the next one."""
     tempo = FakeTempo([EXAM])
     chat = ScriptedChat(
-        calls(("answer_question", {"choice": "Cours inventé", "proofs": []})),
+        calls(("get_agenda", {})),
+        calls(("answer_question", {"choice": "Cours", "proofs": ["Partiel de chimie"]})),
         calls(("answer_question", {"choice": "Examen", "proofs": ["choix retenu : Cours"]})),
         says("?"),
     )
-    client = lia(tmp_path, chat, tempo)
-    body = {"text": "Cours normal", "conversation_id": "lia-tempo-q1"}
-    assert client.post("/v1/conversation", json=body).status_code == 200
-    assert [results[0][1]["ok"] for results in chat.results] == [True, False]
+    inbox(lia(tmp_path, chat, tempo))
+    assert [results[0][1]["ok"] for results in chat.results] == [True, True, False]
     assert told(tempo).count("answer_question") == 1
 
 
@@ -448,20 +451,66 @@ def test_nothing_of_a_review_is_remembered(tmp_path: Path) -> None:
         assert db.execute("SELECT count(*) FROM message").fetchone() == (0,)
 
 
-def test_a_button_is_the_person_s_answer_in_the_question_s_thread(tmp_path: Path) -> None:
-    """A conversation turn as today (every tool, ``said`` relayed), in the thread
-    ``lia-tempo-<id>``: the answer needs no proof, Tempo applies it, and its notification keeps
-    the question's tag (it replaces the question's)."""
+THREAD = "lia-tempo-q1"
+PRESS = {"text": "Cours normal", "conversation_id": THREAD, "user_id": "u1"}
+
+
+@pytest.mark.parametrize("chat", [ScriptedChat(), None])
+def test_a_button_is_applied_by_tempo_without_the_model(
+    tmp_path: Path, chat: ScriptedChat | None
+) -> None:
+    """The label of a choice, in the thread ``lia-tempo-<id>``: Tempo applies it and replies at
+    once, with Claude or without it, and its notification keeps the question's tag."""
+    tempo = FakeTempo([EXAM])
+    reply = lia(tmp_path, chat, tempo).post("/v1/conversation", json=PRESS).json()
+    assert chat is None or chat.opened == []
+    assert told(tempo) == ["start_turn"]
+    assert tempo.applied == [("q1", "Cours normal")]
+    assert reply["servers"] == ["tempo"]  # Home Assistant refreshes Tempo's integration
+    (note,) = reply["notify"]
+    assert note["data"]["tag"] == THREAD
+    assert note["message"] == reply["reply"] == "Réponse appliquée : Cours normal"
+
+
+def test_a_thread_whose_server_is_away_does_not_go_to_the_model(tmp_path: Path) -> None:
+    """Only that server can apply the button: 503, and Home Assistant shows the question again
+    with its buttons. The other servers being there changes nothing."""
+    tempo, chat = FakeTempo([EXAM]), ScriptedChat()
+    press = PRESS | {"conversation_id": "lia-away-q1"}
+    assert lia(tmp_path, chat, tempo).post("/v1/conversation", json=press).status_code == 503
+    assert chat.opened == [] and told(tempo) == []
+
+
+def test_a_question_without_choices_is_sent_without_the_model(tmp_path: Path) -> None:
+    """The service replies to ``start_review`` at once: there is nothing to advise."""
+    tempo, chat = FakeTempo([PLACE]), ScriptedChat()
+    (note,) = inbox(lia(tmp_path, chat, tempo))
+    assert note["data"]["tag"] == "lia-tempo-q3" and chat.opened == []
+
+
+def test_a_button_pressed_is_in_the_thread_s_history_once(tmp_path: Path) -> None:
+    """What the person types next (« Répondre ») is about the answer they gave: the model must
+    see it. The same press sent again (a connection lost) is not a second message."""
+    tempo = FakeTempo([EXAM])
+    chat = ScriptedChat(says("D'accord, c'est un examen ?"))
+    client = lia(tmp_path, chat, tempo)
+    for _ in range(2):
+        client.post("/v1/conversation", json=PRESS, headers={"Idempotency-Key": "k1"})
+    assert tempo.applied == [("q1", "Cours normal")]
+    typed = client.post("/v1/conversation", json=PRESS | {"text": "Non, un examen"}).json()
+    assert typed["reply"] == "ok" and told(tempo)[-2:] == ["start_turn", "end_turn"]
+    ((history, _),) = chat.opened
+    assert [m["content"] for m in history] == ["Cours normal", "Réponse appliquée : Cours normal"]
+
+
+def test_a_conversation_has_every_tool_but_the_answer_of_a_review(tmp_path: Path) -> None:
     tempo = FakeTempo([EXAM])
     chat = ScriptedChat(
-        calls(("answer_question", {"choice": "Cours normal", "proofs": []})), says("Noté.")
+        calls(("answer_question", {"choice": "Examen", "proofs": []})), says("Je ne peux pas.")
     )
-    client = lia(tmp_path, chat, tempo)
-    body = {"text": "Cours normal", "conversation_id": "lia-tempo-q1", "user_id": "u1"}
-    reply = client.post("/v1/conversation", json=body).json()
-    assert chat.tools is not None and "delete_activity" in {t["name"] for t in chat.tools.tools}
-    assert tempo.applied == [("q1", "Cours normal")]
-    (note,) = reply["notify"]
-    assert note["data"]["tag"] == "lia-tempo-q1"
-    assert note["message"] == "Réponse appliquée : Cours normal"
-    assert ("end_turn", {"text": "Noté.", "said": []}) in tempo.calls
+    lia(tmp_path, chat, tempo).post("/v1/conversation", json=PRESS | {"text": "Un examen"})
+    assert chat.tools is not None
+    names = {tool["name"] for tool in chat.tools.tools}
+    assert "delete_activity" in names and "answer_question" not in names
+    assert chat.tools.first == frozenset({"decide_proposal"})
+    assert chat.results[0][0][1]["ok"] is False and "answer_question" not in told(tempo)

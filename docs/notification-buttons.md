@@ -44,10 +44,11 @@ agenda title, that must not speak in the person's name.
 |---|---|
 | Event | `mobile_app_notification_action` with an action `LIA_<nonce>_<index>_<thread>` |
 | Message | `POST /v1/conversation` with the said text, `conversation_id` = the thread, `user_id` = the Home Assistant user who pressed |
+| Answer | A choice of the question is applied by the service at once, without Claude. Any other text is an ordinary message to Lia |
 | Second tap during the answer | Ignored |
 | `lia_reply` | Fired as for any reply, so the service's integration refreshes |
 | Reply with a notification for the thread | Sent: it replaces the question (same tag) |
-| Reply without one | Lia's reply is sent instead, with the same tag and subject. Its buttons are the answers its display blocks offer (`actions[].label`, such as « Accepter » and « Refuser »), then « Répondre » |
+| Reply without one | Lia's reply is sent instead, with the same tag and subject. Its buttons are the words its display blocks say (`actions[].say`, such as « oui » and « non »), then « Répondre » |
 | Lia or Claude fails | The notification is sent again with its text and buttons, under the title « Lia ne peut pas répondre pour le moment. Réessaie dans un moment. » |
 
 Each press gives exactly one notification, which replaces the previous one of the thread.
