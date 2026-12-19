@@ -6,6 +6,8 @@
 * ``Presses``: a button of a notification in a Lia thread (``notifications.py``) is said to
   Lia in that thread, in the name of the person who pressed it. Lia's reply replaces the
   notification (same tag): the one the server writes for the thread, else Lia's spoken reply.
+  When Lia cannot answer, the question comes back with its buttons: the service hands it over
+  only once, so nothing else would ask it again.
 """
 
 from __future__ import annotations
@@ -16,11 +18,23 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Context, Event, HomeAssistant, callback
 
 from .api import LiaApiClient, LiaError
-from .const import LOGGER, UNAVAILABLE
+from .const import LLM_UNAVAILABLE, LOGGER, UNAVAILABLE
 from .notifications import Buttons, deliver, notify, parse_action, said
 
 REPLY_BUTTON = {"title": "Répondre", "behavior": "textInput"}
 """Lia's reply keeps the thread open: the person can answer it from the phone."""
+
+
+def answers(result: dict[str, Any]) -> list[dict[str, str]]:
+    """The buttons of Lia's reply: the answers its blocks offer (« Accepter », « Refuser » under
+    a change to confirm, as on Lia's card), then « Répondre »."""
+    labels = [
+        str(action["label"])
+        for block in result.get("display") or []
+        for action in block.get("actions") or []
+        if action.get("label")
+    ]
+    return [*({"title": label} for label in dict.fromkeys(labels)), REPLY_BUTTON]
 
 
 class Inbox:
@@ -85,40 +99,44 @@ class Presses:
     @callback
     def handle(self, event: Event) -> None:
         """A button of a notification in a Lia thread; any other action is not ours."""
-        parsed = parse_action(str(event.data.get("action") or ""))
-        if parsed is None:
+        pressed = str(event.data.get("action") or "")
+        thread = parse_action(pressed)
+        if thread is None or thread in self._answering:
             return
-        index, thread = parsed
-        kept = self._buttons.get(thread)
-        text = said(kept, index, event.data.get("reply_text"))
-        if kept is None or text is None or thread in self._answering:
+        note = self._buttons.get(thread)
+        text = said(note, pressed, event.data.get("reply_text"))
+        if note is None or text is None:
+            LOGGER.info("Button ignored: replaced notification, or nothing typed (%s)", thread)
             return
         self._answering.add(thread)
         self._entry.async_create_background_task(
             self._hass,
-            self._answer(thread, kept["sujet"], text, event.context.user_id),
+            self._answer(thread, note, text, event.context.user_id),
             f"lia_press_{thread}",
         )
 
-    async def _answer(self, thread: str, sujet: str, text: str, user: str | None) -> None:
+    async def _answer(self, thread: str, note: dict[str, Any], text: str, user: str | None) -> None:
         context = Context(user_id=user)
+        again = note | {"title": UNAVAILABLE, "urgence": "info"}
         try:
             try:
                 result = await self._client.conversation(text, thread, user_id=user)
             except LiaError as err:
                 LOGGER.warning("Lia did not answer a button: %s", err)
-                reply, notified = UNAVAILABLE, set()
-            else:
-                notified = await deliver(self._hass, result, context)
-                reply = str(result.get("reply") or "").strip() or UNAVAILABLE
-            if thread not in notified:  # the person sees what their press did, once
-                note = {
-                    "title": "Lia",
-                    "message": reply,
-                    "sujet": sujet,
-                    "urgence": "info",
-                    "data": {"tag": thread, "actions": [REPLY_BUTTON]},
-                }
-                await notify(self._hass, [note], context)
+                await notify(self._hass, [again], context)
+                return
+            if thread in await deliver(self._hass, result, context):
+                return
+            if result.get("error") == LLM_UNAVAILABLE:
+                await notify(self._hass, [again], context)
+                return
+            reply = {  # the person sees what their press did, once
+                "title": "Lia",
+                "message": str(result.get("reply") or "").strip() or UNAVAILABLE,
+                "sujet": note["sujet"],
+                "urgence": "info",
+                "data": {"tag": thread, "actions": answers(result)},
+            }
+            await notify(self._hass, [reply], context)
         finally:
             self._answering.discard(thread)

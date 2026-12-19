@@ -27,9 +27,13 @@ A notification gets buttons when its `data.tag` names a Lia thread (`lia-…`, s
 | `{"title": "Répondre", "behavior": "textInput"}` | A free answer | The text typed (nothing typed: nothing said) |
 | `{"action": "URI", …}` or any other action not starting with `LIA_` | Not an answer | Nothing (left as it is) |
 
-The integration sets each answer's `action` to `LIA_<index>_<thread>`, for example
-`LIA_1_lia-tempo-q1`. It keeps the titles of the last notification of each thread (Home
-Assistant storage `lia.buttons`, the last 100 threads), so a press still works after a restart.
+The integration sets each answer's `action` to `LIA_<nonce>_<index>_<thread>`, for example
+`LIA_0a1b2c3d_1_lia-tempo-q1`. The nonce is new for each notification. The integration keeps the
+last notification of each thread (Home Assistant storage `lia.buttons`, the last 100 threads), so
+a press still works after a restart.
+
+A button of an older notification says nothing: its nonce no longer matches. Such a notification
+can stay on a phone that was offline. Its buttons may have changed since.
 
 The notification's own text is never said to Lia. It may quote imported content, such as an
 agenda title, that must not speak in the person's name.
@@ -38,13 +42,13 @@ agenda title, that must not speak in the person's name.
 
 | Step | Detail |
 |---|---|
-| Event | `mobile_app_notification_action` with an action `LIA_<index>_<thread>` |
+| Event | `mobile_app_notification_action` with an action `LIA_<nonce>_<index>_<thread>` |
 | Message | `POST /v1/conversation` with the said text, `conversation_id` = the thread, `user_id` = the Home Assistant user who pressed |
 | Second tap during the answer | Ignored |
 | `lia_reply` | Fired as for any reply, so the service's integration refreshes |
 | Reply with a notification for the thread | Sent: it replaces the question (same tag) |
-| Reply without one | Lia's reply is sent instead, with the same tag and subject, and a « Répondre » button |
-| Lia fails | « Lia ne peut pas répondre pour le moment. Réponds-lui dans sa carte. », same tag |
+| Reply without one | Lia's reply is sent instead, with the same tag and subject. Its buttons are the answers its display blocks offer (`actions[].label`, such as « Accepter » and « Refuser »), then « Répondre » |
+| Lia or Gemini fails | The notification is sent again with its text and buttons, under the title « Lia ne peut pas répondre pour le moment. Réessaie dans un moment. » |
 
 Each press gives exactly one notification, which replaces the previous one of the thread.
 

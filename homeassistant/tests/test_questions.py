@@ -22,7 +22,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 from yarl import URL
 
 from custom_components.lia.const import UNAVAILABLE
-from custom_components.lia.notifications import Thread, parse_action, said, wire
+from custom_components.lia.notifications import parse_action, said, wire
 
 from .conftest import BASE, LLM_STATE, TOKEN, calls
 
@@ -77,6 +77,15 @@ async def asked(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> lis
     return sent
 
 
+def button(note: ServiceCall, title: str) -> str:
+    """The action of the button ``title`` of a notification sent."""
+    return next(a["action"] for a in note.data["data"]["actions"] if a["title"] == title)
+
+
+def titles(note: ServiceCall) -> list[str]:
+    return [action["title"] for action in note.data["data"]["actions"]]
+
+
 async def press(hass: HomeAssistant, action: str, reply_text: str | None = None) -> None:
     data = {"action": action} | ({"reply_text": reply_text} if reply_text is not None else {})
     hass.bus.async_fire("mobile_app_notification_action", data, context=Context(user_id="u1"))
@@ -100,12 +109,18 @@ async def test_lia_inbox_sends_lia_s_notifications_with_their_buttons(
     assert {k: v for k, v in note.items() if k != "data"} == {
         k: v for k, v in QUESTION.items() if k != "data"
     }
+    nonce = note["data"]["actions"][0]["action"].split("_")[1]
+    assert len(nonce) == 8
     assert note["data"] == {
         "tag": THREAD,
         "actions": [
-            {"title": "Examen", "action": "LIA_0_lia-tempo-q1"},
-            {"title": "Cours normal", "action": "LIA_1_lia-tempo-q1"},
-            {"title": "Répondre", "behavior": "textInput", "action": "LIA_2_lia-tempo-q1"},
+            {"title": "Examen", "action": f"LIA_{nonce}_0_lia-tempo-q1"},
+            {"title": "Cours normal", "action": f"LIA_{nonce}_1_lia-tempo-q1"},
+            {
+                "title": "Répondre",
+                "behavior": "textInput",
+                "action": f"LIA_{nonce}_2_lia-tempo-q1",
+            },
         ],
     }
 
@@ -177,7 +192,7 @@ async def test_a_button_is_said_to_lia_in_its_thread_and_the_answer_replaces_it(
     events = async_capture_events(hass, "lia_reply")
     reply = {"reply": "Noté.", "servers": ["tempo"], "notify": [APPLIED]}
     lia_answers(aioclient_mock, conversation=reply)
-    await press(hass, "LIA_1_lia-tempo-q1")
+    await press(hass, button(sent[0], "Cours normal"))
     assert told(aioclient_mock) == [
         {"text": "Cours normal", "conversation_id": THREAD, "user_id": "u1"}
     ]
@@ -189,10 +204,10 @@ async def test_a_button_is_said_to_lia_in_its_thread_and_the_answer_replaces_it(
 async def test_reply_says_what_the_person_typed_and_only_that(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    await asked(hass, aioclient_mock)
+    (note,) = await asked(hass, aioclient_mock)
     lia_answers(aioclient_mock, conversation={"reply": "D'accord.", "notify": [APPLIED]})
-    await press(hass, "LIA_2_lia-tempo-q1", "  ")  # nothing typed: nothing said
-    await press(hass, "LIA_2_lia-tempo-q1", " C'est un TP noté ")
+    await press(hass, button(note, "Répondre"), "  ")  # nothing typed: nothing said
+    await press(hass, button(note, "Répondre"), " C'est un TP noté ")
     assert told(aioclient_mock) == [
         {"text": "C'est un TP noté", "conversation_id": THREAD, "user_id": "u1"}
     ]
@@ -206,39 +221,100 @@ async def test_without_a_notification_for_the_thread_lia_s_reply_replaces_it(
     « Répondre » to go on."""
     sent = await asked(hass, aioclient_mock)
     lia_answers(aioclient_mock, conversation={"reply": "Quel cours ?", "notify": []})
-    await press(hass, "LIA_0_lia-tempo-q1")
-    assert [c.data for c in sent[1:]] == [
-        {
-            "title": "Lia",
-            "message": "Quel cours ?",
-            "sujet": "questions",
-            "urgence": "info",
-            "data": {
-                "tag": THREAD,
-                "actions": [
-                    {"title": "Répondre", "behavior": "textInput", "action": "LIA_0_lia-tempo-q1"}
-                ],
-            },
-        }
-    ]
+    await press(hass, button(sent[0], "Examen"))
+    (note,) = sent[1:]
+    assert {k: v for k, v in note.data.items() if k != "data"} == {
+        "title": "Lia",
+        "message": "Quel cours ?",
+        "sujet": "questions",
+        "urgence": "info",
+    }
+    assert note.data["data"]["tag"] == THREAD and titles(note) == ["Répondre"]
     lia_answers(aioclient_mock, conversation={"reply": "Noté.", "notify": [APPLIED]})
-    await press(hass, "LIA_0_lia-tempo-q1", "Chimie")  # now the free answer of Lia's reply
+    await press(hass, button(note, "Répondre"), "Chimie")
     assert told(aioclient_mock)[0]["text"] == "Chimie"
 
 
-async def test_lia_down_on_a_press_says_so_in_place_of_the_question(
+async def test_a_change_left_to_confirm_is_confirmed_on_the_phone(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
+    """The answers of the reply's blocks, as on Lia's card, then « Répondre »."""
     sent = await asked(hass, aioclient_mock)
-    lia_answers(aioclient_mock, conversation=503)
-    await press(hass, "LIA_0_lia-tempo-q1")
-    (note,) = [c.data for c in sent[1:]]
-    assert (note["message"], note["data"]["tag"]) == (UNAVAILABLE, THREAD)
+    preview = {
+        "reply": "Je déplace la séance, d'accord ?",
+        "display": [
+            {"element": "journey", "text": "…"},
+            {
+                "element": "preview",
+                "actions": [
+                    {"label": "Accepter", "say": "oui"},
+                    {"label": "Refuser", "say": "non"},
+                ],
+            },
+        ],
+    }
+    lia_answers(aioclient_mock, conversation=preview)
+    await press(hass, button(sent[0], "Répondre"), "Après 18 h")
+    assert titles(sent[1]) == ["Accepter", "Refuser", "Répondre"]
+    lia_answers(aioclient_mock, conversation={"reply": "C'est fait."})
+    await press(hass, button(sent[1], "Accepter"))
+    assert told(aioclient_mock) == [
+        {"text": "Accepter", "conversation_id": THREAD, "user_id": "u1"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [503, {"reply": "Rien n'a été modifié.", "error": "llm_unavailable", "status": "interrupted"}],
+    ids=["lia down", "gemini down"],
+)
+async def test_a_press_lia_cannot_answer_brings_the_question_back(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    failure: Any,
+) -> None:
+    """The service never hands the question over again: it must stay answerable in one press,
+    however many times Lia fails."""
+    sent = await asked(hass, aioclient_mock)
+    lia_answers(aioclient_mock, conversation=failure)
+    for attempt in range(2):
+        await press(hass, button(sent[attempt], "Cours normal"))
+        assert len(sent) == attempt + 2
+        assert sent[-1].data["title"] == UNAVAILABLE
+        assert sent[-1].data["message"] == QUESTION["message"]
+        assert sent[-1].data["data"]["tag"] == THREAD
+        assert titles(sent[-1]) == ["Examen", "Cours normal", "Répondre"]
+    lia_answers(aioclient_mock, conversation={"reply": "Noté.", "notify": [APPLIED]})
+    await press(hass, button(sent[-1], "Cours normal"))
+    assert [said["text"] for said in told(aioclient_mock)] == ["Cours normal"]
+
+
+async def test_a_button_of_a_replaced_notification_says_nothing(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Still on a phone that was offline: the buttons have changed since, or are the same ones
+    about something else. Never another answer than the one read on the button."""
+    sent = await asked(hass, aioclient_mock)
+    old = [button(sent[0], title) for title in ("Examen", "Cours normal", "Répondre")]
+    for actions in (
+        [{"title": "Cours normal"}, {"title": "Répondre", "behavior": "textInput"}],
+        QUESTION["data"]["actions"],
+    ):
+        again = QUESTION | {"data": {"tag": THREAD, "actions": actions}}
+        lia_answers(aioclient_mock, inbox={"notify": [again]}, conversation={"reply": "?"})
+        hass.bus.async_fire("lia_inbox")
+        await settle(hass)
+        for action in old:
+            await press(hass, action, "Chimie")
+        assert told(aioclient_mock) == []
+    await press(hass, button(sent[-1], "Examen"))
+    assert len(told(aioclient_mock)) == 1
 
 
 @pytest.mark.parametrize(
     "action",
-    ["TEMPO_GO_1", "LIA_7_lia-tempo-q1", "LIA_0_lia-tempo-q9", "LIA_x_lia-tempo-q1", "LIA_0_x"],
+    ["TEMPO_GO_1", "LIA_0_lia-tempo-q1", "LIA_0a1b2c3d_0_lia-tempo-q1", "LIA_0_0_lia-a", "LIA_"],
 )
 async def test_other_actions_say_nothing(
     hass: HomeAssistant,
@@ -255,7 +331,7 @@ async def test_other_actions_say_nothing(
 async def test_a_second_tap_during_the_answer_is_ignored(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    await asked(hass, aioclient_mock)
+    (note,) = await asked(hass, aioclient_mock)
     gate = asyncio.Event()
 
     async def slow(method: str, url: URL, data: Any) -> AiohttpClientMockResponse:
@@ -265,7 +341,9 @@ async def test_a_second_tap_during_the_answer_is_ignored(
     lia_answers(aioclient_mock, conversation=slow)
     for _ in range(2):
         hass.bus.async_fire(
-            "mobile_app_notification_action", {"action": "LIA_0_lia-tempo-q1"}, context=Context()
+            "mobile_app_notification_action",
+            {"action": button(note, "Examen")},
+            context=Context(),
         )
         await asyncio.sleep(0)
     gate.set()
@@ -276,17 +354,17 @@ async def test_a_second_tap_during_the_answer_is_ignored(
 async def test_buttons_still_answer_after_a_restart(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    await asked(hass, aioclient_mock)
+    (note,) = await asked(hass, aioclient_mock)
     lia_answers(aioclient_mock, inbox={"notify": []}, conversation={"reply": "Noté."})
     assert await hass.config_entries.async_reload(init_integration.entry_id)
     await settle(hass)
-    await press(hass, "LIA_0_lia-tempo-q1")
+    await press(hass, button(note, "Examen"))
     assert told(aioclient_mock)[0]["text"] == "Examen"
 
 
-def test_actions_carry_the_index_and_the_thread() -> None:
-    assert parse_action("LIA_2_lia-tempo-q_1") == (2, "lia-tempo-q_1")
-    for other in ("LIA_", "LIA_2", "LIA_-1_lia-a", "LIA_²_lia-a", "LIA_1_tempo", "TEMPO_GO_1"):
+def test_actions_carry_their_thread() -> None:
+    assert parse_action("LIA_0a1b2c3d_2_lia-tempo-q_1") == "lia-tempo-q_1"
+    for other in ("LIA_", "LIA_2", "LIA_0_lia-a", "LIA_0a1b2c3d_1_tempo", "TEMPO_GO_1"):
         assert parse_action(other) is None
 
 
@@ -295,20 +373,20 @@ def test_only_notifications_in_a_lia_thread_get_buttons() -> None:
     answers nothing; a malformed one is passed as it is."""
     assert wire({"tag": "tempo_x", "actions": [{"title": "A"}]}) is None
     assert wire({"actions": [{"title": "A"}]}) is None
+    assert wire({"tag": "lia-a"}) == ("lia-a", {"tag": "lia-a"})
     uri = {"action": "URI", "title": "Ouvrir", "uri": "/lia"}
-    data, thread, buttons = wire({"tag": "lia-a", "actions": [uri, "x", {"title": "Oui"}]}) or ()
-    assert data["actions"] == [uri, "x", {"title": "Oui", "action": "LIA_2_lia-a"}]
-    assert (thread, buttons) == ("lia-a", [None, None, {"title": "Oui", "text": False}])
+    thread, data = wire({"tag": "lia-a", "actions": [uri, "x", {"title": "Oui"}]}) or ("", {})
+    assert thread == "lia-a" and data["actions"][:2] == [uri, "x"]
+    assert data["actions"][2]["action"].endswith("_2_lia-a")
+    assert said({"data": data}, "URI", None) is None
 
 
 def test_a_press_says_the_fixed_title_or_the_typed_text() -> None:
-    kept = Thread(
-        sujet="questions",
-        buttons=[None, {"title": "Oui", "text": False}, {"title": "Répondre", "text": True}],
-    )
-    assert said(kept, 1, "ignored") == "Oui"
-    assert said(kept, 2, " libre ") == "libre"
-    assert said(kept, 2, None) is None
-    assert said(kept, 0, "x") is None
-    assert said(kept, 3, "x") is None
-    assert said(None, 1, "x") is None
+    actions = [{"title": "Oui"}, {"title": "Répondre", "behavior": "textInput"}]
+    _, data = wire({"tag": "lia-a", "actions": actions}) or ("", {})
+    note, (yes, free) = {"data": data}, [a["action"] for a in data["actions"]]
+    assert said(note, yes, "ignored") == "Oui"
+    assert said(note, free, " libre ") == "libre"
+    assert said(note, free, None) is None
+    assert said(note, yes.replace("_0_", "_5_"), "x") is None
+    assert said(None, yes, "x") is None

@@ -38,5 +38,8 @@ INBOX_TIMEOUT_SECONDS: Final = 300
 server call: the notifications exist only in this response, so waiting less loses them."""
 ACTION_EVENT: Final = "mobile_app_notification_action"
 ACTION_PREFIX: Final = "LIA_"
-"""A button of a notification in a Lia thread: ``LIA_<index>_<thread>`` (``notifications.py``)."""
-UNAVAILABLE: Final = "Lia ne peut pas répondre pour le moment. Réponds-lui dans sa carte."
+"""A button of a notification in a Lia thread: ``LIA_<nonce>_<index>_<thread>``
+(``notifications.py``)."""
+UNAVAILABLE: Final = "Lia ne peut pas répondre pour le moment. Réessaie dans un moment."
+LLM_UNAVAILABLE: Final = "llm_unavailable"
+"""``error`` of a reply when Gemini could not answer: nothing was changed."""
