@@ -49,7 +49,7 @@ returns an error to the model and does not call the server.
 
 | Rule | Detail |
 |---|---|
-| Word for word | Each proof is an extract of one text value in a successful tool result of the same turn. |
+| Word for word | Each proof is an extract, 3 letters or digits at least, of one text value in a successful tool result of the same turn. |
 | Never proof | The prompt, errors and failed results, numbers, field names, the result of a `lia/proofs` tool. |
 | Not the model's own words | A tool may repeat its arguments, so a text that contains something the model sent in that call (3 characters or more, any case or spacing) proves nothing. The same text read by another call, without that filter, counts. |
 | At least one, in a review | Without proof there is no advice. In a conversation the answer is the person's: an empty list is accepted. |

@@ -137,6 +137,7 @@ def test_a_proven_answer_is_applied_by_tempo(tmp_path: Path) -> None:
         "Examen écrit le 22/12",  # invented
         "Partiel de chimie est-il un examen ?",  # the question itself, not a tool's result
         "opération inconnue",  # an error, which echoes the model
+        "Pa",  # read, but too short to say anything
         "",
     ],
 )

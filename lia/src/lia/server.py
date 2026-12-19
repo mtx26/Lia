@@ -375,7 +375,8 @@ def texts(value: Any) -> list[str]:
 
 
 MEANINGFUL = 3
-"""A shorter argument (an id, a letter) is found by chance in any text, and says nothing."""
+"""Letters or digits. Anything shorter (an id, a letter, a quote mark) is found by chance in any
+text: neither a proof nor the model's words given back."""
 
 
 def plain(text: str) -> str:
@@ -395,7 +396,7 @@ class Read:
         its arguments (« X » : unknown place), so a text holding something the model sent proves
         nothing, and neither does a part of what it sent."""
         sent = [plain(text) for text in self.sent]
-        if any(plain(proof) in text for text in sent):
+        if sum(map(str.isalnum, proof)) < MEANINGFUL or any(plain(proof) in text for text in sent):
             return False
         own = [text for text in sent if len(text) >= MEANINGFUL]
         return any(
@@ -413,7 +414,7 @@ def unproven(arguments: dict[str, Any], read: list[Read], *, required: bool) -> 
     if required and not proofs:
         return "aucune preuve : cite un extrait exact d'un résultat d'outil, ou réponds sans avis."
     for proof in proofs:
-        if not proof.strip() or not any(result.proves(proof) for result in read):
+        if not any(result.proves(proof) for result in read):
             return (
                 f"preuve introuvable mot pour mot dans les résultats d'outils de ce tour : "
                 f"« {proof} ». Recopie un extrait exact d'un texte (ni nombre, ni nom de champ, "
