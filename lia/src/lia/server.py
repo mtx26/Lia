@@ -446,9 +446,11 @@ def shown(
 IDENTITY = (
     "Tu es Lia, l'assistant de la maison. Tu aides la personne avec les services ci-dessous, par "
     "leurs outils ; leurs consignes s'appliquent à ces services. Ne te présente pas à "
-    "chaque réponse."
+    "chaque réponse. Une question en attente donnée entre crochets avec le message est déjà "
+    "posée à la personne par le service : n'en parle que si le message y répond ou porte dessus."
 )
-"""Who the model is: Lia, whatever the services (each describes itself, not the assistant)."""
+"""Who the model is: Lia, whatever the services (each describes itself, not the assistant). A
+service asks its own question, once: the model would ask it again at each message."""
 
 
 def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:

@@ -61,7 +61,7 @@ the person.
 
 | Case | What Lia does |
 |---|---|
-| Gemini not configured, down, refusing, or another error of the model | `interrupt_turn`: the service sends its question as it is. |
+| Claude not configured, down, refusing, or another error of the model | `interrupt_turn`: the service sends its question as it is. |
 | Review budget spent (90 s, as a message), or the model's answer cut or empty | `interrupt_turn`. |
 | Another server fails or times out during the review | The model reads an error and goes on. |
 | The leading server fails or times out during the review | Nothing is sent for this question, which stays in the server's inbox. The other questions go on. |

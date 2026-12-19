@@ -34,7 +34,7 @@ sequenceDiagram
     participant HA as Lia integration
     participant Lia
     participant Tempo as Tempo MCP server
-    participant Model as Gemini
+    participant Model as Claude
 
     TempoHA->>HA: event lia_inbox
     HA->>Lia: POST /v1/inbox

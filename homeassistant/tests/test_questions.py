@@ -266,7 +266,7 @@ async def test_a_change_left_to_confirm_is_confirmed_on_the_phone(
 @pytest.mark.parametrize(
     "failure",
     [503, {"reply": "Rien n'a été modifié.", "error": "llm_unavailable", "status": "interrupted"}],
-    ids=["lia down", "gemini down"],
+    ids=["lia down", "claude down"],
 )
 async def test_a_press_lia_cannot_answer_brings_the_question_back(
     hass: HomeAssistant,

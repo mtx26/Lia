@@ -1,4 +1,4 @@
-"""Thin asynchronous client for Lia's HTTP API (the conversation and the Gemini model)."""
+"""Thin asynchronous client for Lia's HTTP API (the conversation and the Claude model)."""
 
 from __future__ import annotations
 

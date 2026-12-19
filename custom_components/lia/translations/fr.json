@@ -38,23 +38,23 @@
     "step": {
       "init": {
         "title": "Lia",
-        "description": "Modèle Gemini utilisé par Lia. Lia teste le modèle avant de l'utiliser.",
+        "description": "Modèle Claude utilisé par Lia. Lia teste le modèle avant de l'utiliser.",
         "data": {
           "llm_model": "Modèle d'IA"
         },
         "data_description": {
-          "llm_model": "Modèles Gemini disponibles dans le projet Google Cloud."
+          "llm_model": "Modèles Claude accessibles avec la clé API de Lia."
         }
       }
     },
     "error": {
       "cannot_connect": "Lia est injoignable.",
       "invalid_auth": "Le jeton a été refusé.",
-      "model_unavailable": "Ce modèle n'est pas utilisable par le projet Google Cloud."
+      "model_unavailable": "Ce modèle n'est pas utilisable avec la clé API de Lia."
     },
     "abort": {
       "cannot_connect": "Lia est injoignable.",
-      "llm_disabled": "Gemini n'est pas configuré sur Lia (Vertex AI)."
+      "llm_disabled": "Lia n'a pas de clé pour l'API Claude."
     }
   },
   "entity": {

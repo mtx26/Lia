@@ -74,7 +74,7 @@ async def test_the_blocks_come_with_the_reply_for_lia_s_card(
 async def test_a_reply_without_server_fires_nothing(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """Gemini unavailable: no server took part, no event."""
+    """Claude unavailable: no server took part, no event."""
     events = async_capture_events(hass, "lia_reply")
     aioclient_mock.post(
         f"{BASE}/v1/conversation", json={"reply": "Indisponible.", "changed": False}

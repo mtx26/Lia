@@ -1,6 +1,6 @@
 """Conversation agent: Lia in Assist (``POST /v1/conversation``).
 
-Lia interprets the request with Gemini, the services behind it (their MCP servers) apply it
+Lia interprets the request with Claude, the services behind it (their MCP servers) apply it
 through their own rules, and the answer is the real outcome. This agent never invents an answer:
 it speaks Lia's ``reply`` or a generic error message; raw error details and internal URLs are
 only logged. After each reply it fires ``lia_reply`` with the servers of the turn: the

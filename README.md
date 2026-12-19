@@ -3,7 +3,7 @@
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=maison&category=integration)
 [![Open your Home Assistant instance and start setting up Lia.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lia)
 
-**Lia** is the home's conversational assistant. It talks with Gemini (Vertex AI) for Home
+**Lia** is the home's conversational assistant. It talks with Claude (Claude API) for Home
 Assistant's Assist. It uses the home's services, such as [Tempo](https://github.com/mtx26/Tempo)
 (the planner), through their MCP servers. Lia knows none of them: each service brings its own
 instructions, tools and rules.
@@ -37,7 +37,7 @@ It holds no secret and no personal value. The home's deployment lives elsewhere.
 - Talk to Lia in Assist, by voice, or in Lia's card (`type: custom:lia-card`).
 - A service's questions reach the phone as one notification with buttons. One press answers
   ([how questions work](docs/questions.md)).
-- The integration's options choose the Gemini model.
+- The integration's options choose the Claude model.
 
 ## Documentation
 

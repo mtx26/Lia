@@ -1,8 +1,8 @@
 """Lia integration for Home Assistant: the home's conversational assistant in Assist.
 
-Lia (the ``lia`` service of the maison repository) holds the conversation with Gemini and uses
+Lia (the ``lia`` service of the maison repository) holds the conversation with Claude and uses
 the services of the home through their MCP servers. This integration provides the Assist agent
-and the choice of the Gemini model; each service keeps its own integration (entities, display)
+and the choice of the Claude model; each service keeps its own integration (entities, display)
 and listens to the ``lia_reply`` event. The services' questions reach the person through it:
 Lia reviews them on ``lia_inbox`` and the buttons of their notifications answer Lia
 (``questions.py``).

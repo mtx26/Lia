@@ -1,5 +1,5 @@
 """Lia's state in SQLite (one replica, a volume): the conversations of each person, like a
-chatbot (several per person, each kept with its messages), and the Gemini model chosen in Home
+chatbot (several per person, each kept with its messages), and the Claude model chosen in Home
 Assistant."""
 
 import json
@@ -69,6 +69,8 @@ class Store:
         written by an earlier Lia after a rollback) become a conversation of their own."""
         if "conversation" not in {row[1] for row in db.execute("PRAGMA table_info(message)")}:
             db.executescript(CONVERSATIONS)
+        # A model chosen when Lia used another provider: back to the default.
+        db.execute("DELETE FROM setting WHERE key = 'llm_model' AND value NOT LIKE 'claude-%'")
         loose = "SELECT DISTINCT scope FROM message WHERE conversation IS NULL"
         for (scope,) in db.execute(loose).fetchall():
             db.execute(
