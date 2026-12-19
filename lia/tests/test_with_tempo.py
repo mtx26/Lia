@@ -99,7 +99,7 @@ def lia(tempo: str, tmp_path: Path, chat: ScriptedChat) -> TestClient:
         servers={"tempo": f"{tempo}/mcp"},
         server_tokens={"tempo": LIA},
         data_dir=tmp_path,
-        llm_model="claude-x",
+        llm_model="claude-test",
     )
     app = create_app(settings, claude=object(), chat=chat)
     return TestClient(app, headers={"Authorization": f"Bearer {HA}"})
@@ -134,7 +134,7 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert preview["status"] == "pending_confirmation", preview
     assert preview["used_llm"] and not preview["changed"]
     assert chat.tools is not None and chat.tools.first == frozenset({"decide_proposal"})
-    assert chat.model == "claude-x"
+    assert chat.model == "claude-test"
     assert "campus" not in places(tempo)
     (block,) = preview["display"]  # Tempo's block for Lia's card, labelled with its server
     assert (block["element"], block["server"]) == ("tempo-plan-preview", "tempo")
@@ -221,7 +221,7 @@ def test_a_token_refused_by_tempo_is_503(tempo: str, tmp_path: Path) -> None:
         servers={"tempo": f"{tempo}/mcp"},
         server_tokens={"tempo": "W" * 34},
         data_dir=tmp_path,
-        llm_model="claude-x",
+        llm_model="claude-test",
     )
     app = create_app(settings, claude=object(), chat=ScriptedChat(says("jamais")))
     client = TestClient(app, headers={"Authorization": f"Bearer {HA}"})
