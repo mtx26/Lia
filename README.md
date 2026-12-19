@@ -50,6 +50,8 @@ confirmations but calls no model itself ([Tempo#32](https://github.com/mtx26/Tem
   the reply of the turn that caused it (never in the history): it is sent once.
   Gemini unavailable: the reply says so, nothing is changed.
   Server unreachable: 503.
+  `POST /v1/inbox`: the servers' questions, each reviewed without a person; the reply is
+  `{"notify": [...]}` (see [docs/inbox.md](docs/inbox.md)).
 - **A message**: Lia connects to every server of `LIA_SERVERS` and gives the model their
   instructions (one section per server when there are several) and their tools (a tool name
   already served by an earlier server is left out); a server out of reach is skipped and named to
@@ -86,8 +88,10 @@ confirmations but calls no model itself ([Tempo#32](https://github.com/mtx26/Tem
   audited).
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`; `LIA_SERVERS`, JSON
   `{"name": "MCP endpoint URL"}`, in order, each with its token in the secret
-  `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL` (default
-  `gemini-3.5-flash`, chosen by the model bench of 08/12),
+  `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server);
+  `LIA_REVIEW_TOOLS` (the other servers' tools a review may use, comma-separated, default
+  `moodle_deadlines`); `LIA_LLM_MODEL` (default `gemini-3.5-flash`, chosen by the model bench
+  of 08/12),
   `LIA_VERTEX_PROJECT_ID`, `LIA_VERTEX_REGION`, `lia_gcp_credentials` (service-account key).
 - **Checks** (from `lia/`): `uv run ruff format --check .`, `uv run ruff check .`,
   `uv run mypy src tests`, `uv run pytest`. The tests against a real Tempo

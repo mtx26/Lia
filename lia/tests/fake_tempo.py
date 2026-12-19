@@ -1,0 +1,160 @@
+"""In-process MCP servers for Lia's tests: a fake Tempo that hands its questions over (the
+contract of Tempo 0.24: ``inbox``, ``start_review``, ``answer_question``) or not (0.22), and
+plain servers. Lia talks to them with its real MCP client, in memory."""
+
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+from mcp import Client, types
+from mcp.server.lowlevel import Server
+
+from lia.server import ServerSession, ServerUnavailableError
+
+OBJECT = {"type": "object"}
+AUTONOMY = {"Examen"}
+"""What the fake Tempo lets Lia answer alone (Tempo's ``LIA_AUTONOMY``)."""
+
+
+def _result(value: dict[str, Any], meta: dict[str, Any] | None = None) -> types.CallToolResult:
+    text = types.TextContent(type="text", text=json.dumps(value, ensure_ascii=False))
+    return types.CallToolResult(content=[text], structuredContent=value, meta=meta)
+
+
+def _tool(name: str, **meta: bool) -> types.Tool:
+    return types.Tool(name=name, description=name, inputSchema=OBJECT, meta=meta or None)
+
+
+class FakeTempo:
+    """Records every call it receives; decides as Tempo does: an answer applies alone only
+    when it is in ``AUTONOMY`` with proofs, else the notification asks the person."""
+
+    def __init__(self, items: list[dict[str, Any]], *, inbox: bool = True) -> None:
+        self.items = items
+        self.agenda = "Partiel de chimie"
+        self.serves_inbox = inbox
+        self.handed: set[str] = set()
+        self.applied: list[tuple[str, str]] = []
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.notes_per_end = 1
+
+    def tools(self) -> list[types.Tool]:
+        protocol = ["start_turn", "end_turn", "interrupt_turn"]
+        if self.serves_inbox:
+            protocol += ["inbox", "start_review"]
+        return [
+            _tool("get_agenda", **{"lia/review": True}),
+            _tool("list_places", **{"lia/review": True}),
+            _tool("delete_activity"),
+            _tool("decide_proposal", **{"lia/first": True}),
+            _tool("clarify_request"),
+            _tool("answer_question", **{"lia/first": True, "lia/proofs": True}),
+            *(_tool(name, **{"lia/protocol": True}) for name in protocol),
+        ]
+
+    def item(self, item_id: str) -> dict[str, Any]:
+        return next(item for item in self.items if item["id"] == item_id)
+
+    def note(self, item_id: str, advice: str = "") -> dict[str, Any]:
+        item = self.item(item_id)
+        message = item["text"] + (f"\nLia conseille : {advice}" if advice else "")
+        actions = [{"action": f"LIA_{n}", "title": c} for n, c in enumerate(item["choices"])]
+        return {
+            "title": "Question",
+            "message": message,
+            "sujet": "questions",
+            "urgence": "info",
+            "data": {"tag": f"lia-tempo-{item_id}", "actions": [*actions, "Répondre"]},
+        }
+
+    def end(self, turn: dict[str, Any]) -> dict[str, Any]:
+        review, answer = turn["review"], turn.get("answer")
+        item_id = review or turn["thread"].removeprefix("lia-tempo-")
+        if review is None:  # a person's answer (a button): applied, its note replaces the question
+            if answer is None:
+                return {"reply": "ok", "status": "informative"}
+            self.applied.append((item_id, answer[0]))
+            notes = [{**self.note(item_id), "message": f"Réponse appliquée : {answer[0]}"}]
+        else:
+            self.handed.add(item_id)
+            if answer is None:  # the question as it is
+                notes = [self.note(item_id)]
+            else:
+                choice, proofs = answer
+                if choice in AUTONOMY and proofs:
+                    self.applied.append((item_id, choice))
+                notes = [self.note(item_id, f"{choice} : « {' / '.join(proofs)} »")]
+        return {"reply": "ok", "status": "completed", "notify": notes * self.notes_per_end}
+
+    def server(self) -> Server[Any]:
+        async def list_tools(_: Any, __: Any) -> types.ListToolsResult:
+            return types.ListToolsResult(tools=self.tools())
+
+        async def call_tool(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+            name, arguments = params.name, dict(params.arguments or {})
+            self.calls.append((name, arguments))
+            meta: dict[str, Any] = dict(params.meta or {})
+            turn: dict[str, Any] = dict(meta.get("lia/turn") or {})
+            if name == "inbox":
+                waiting = [item for item in self.items if item["id"] not in self.handed]
+                return _result({"items": waiting})
+            if name == "start_review":
+                item_id = arguments["item"]["id"]
+                if item_id in self.handed:  # no longer open: nothing to send
+                    return _result({}, {"lia/reply": {"reply": "", "notify": []}})
+                turn = {"review": item_id, "thread": "", "answer": None}
+                return _result(
+                    {"prompt": f"[revue] {self.item(item_id)['text']}"}, {"lia/turn": turn}
+                )
+            if name == "start_turn":
+                turn = {"review": None, "thread": arguments["conversation_id"], "answer": None}
+                return _result({"prompt": arguments["text"]}, {"lia/turn": turn})
+            if name in {"end_turn", "interrupt_turn"}:
+                if name == "interrupt_turn":
+                    turn["answer"] = None  # the question as it is
+                return _result({}, {"lia/reply": self.end(turn)})
+            if name == "answer_question":
+                turn["answer"] = [arguments["choice"], arguments.get("proofs", [])]
+                return _result({"ok": True}, {"lia/turn": turn})
+            if name == "get_agenda":
+                return _result({"ok": True, "events": [{"title": self.agenda}]}, {"lia/turn": turn})
+            return _result({"ok": True, "done": name}, {"lia/turn": turn})
+
+        return Server("fake-tempo", on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+class Plain:
+    """A server of plain tools (moodlebox, coachbox): each answers ``results[name]``."""
+
+    def __init__(self, results: dict[str, dict[str, Any]], notify: bool = False) -> None:
+        self.results = results
+        self.notify = notify
+        self.calls: list[str] = []
+
+    def server(self) -> Server[Any]:
+        async def list_tools(_: Any, __: Any) -> types.ListToolsResult:
+            return types.ListToolsResult(tools=[_tool(name) for name in self.results])
+
+        async def call_tool(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+            self.calls.append(params.name)
+            note = {"message": "Remise demain", "sujet": "moodle"}
+            meta = {"lia/notify": [note]} if self.notify else None
+            return _result(self.results[params.name], meta)
+
+        return Server("plain", on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+def connecting(
+    servers: dict[str, FakeTempo | Plain],
+) -> Callable[[str, str, str, float], Any]:
+    """Lia's ``connect`` for ``servers`` (by name; another name is out of reach)."""
+
+    @asynccontextmanager
+    async def connect(name: str, url: str, token: str, timeout: float) -> AsyncIterator[Any]:
+        if name not in servers:
+            raise ServerUnavailableError(f"{name} injoignable")
+        async with Client(servers[name].server()) as client:
+            yield ServerSession(name, client)
+
+    return connect
