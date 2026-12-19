@@ -44,6 +44,7 @@ agenda title, that must not speak in the person's name.
 |---|---|
 | Event | `mobile_app_notification_action` with an action `LIA_<nonce>_<index>_<thread>` |
 | Message | `POST /v1/conversation` with the said text, `conversation_id` = the thread, `user_id` = the Home Assistant user who pressed |
+| Answer | A fixed answer is applied by the service at once, without Claude. A typed text is an ordinary message to Lia |
 | Second tap during the answer | Ignored |
 | `lia_reply` | Fired as for any reply, so the service's integration refreshes |
 | Reply with a notification for the thread | Sent: it replaces the question (same tag) |

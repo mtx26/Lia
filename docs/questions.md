@@ -57,11 +57,15 @@ sequenceDiagram
     Person->>Phone: presses « Cours normal »
     Phone->>HA: mobile_app_notification_action
     HA->>Lia: POST /v1/conversation, text Cours normal, thread lia-tempo-q1, the person
-    Lia->>Tempo: turn in thread lia-tempo-q1, answer_question
-    Tempo-->>Lia: reply with a notification, same tag
+    Lia->>Tempo: start_turn(Cours normal) in thread lia-tempo-q1
+    Note over Tempo: exactly a choice of this question: applied, no model
+    Tempo-->>Lia: lia/reply at once, with a notification, same tag
     Lia-->>HA: reply
     HA->>Phone: script.notifier, same tag, replaces the question
 ```
+
+« Répondre » is different: the text typed is an ordinary conversation with Lia in the same
+thread. A change is previewed and needs a « oui ».
 
 Home Assistant also calls `POST /v1/inbox` once it has started, because questions announced
 while it was stopped fired no event.
@@ -75,7 +79,7 @@ while it was stopped fired no event.
 | No advice without evidence | The person, or the service, decides on it. Lia writes nothing else: the text is the service's. | [Proof check](inbox.md#proof-check) |
 | The service decides | It alone knows what an answer does. Tempo keeps what Lia may answer alone in `LIA_AUTONOMY`. | [Server protocol](inbox.md#server-protocol) |
 | A failure delays a question, or sends it without advice | Each question still needs its answer, and a question handed over is not handed over again. | [Failures](inbox.md#failures) |
-| A press says only what the button shows | It is the person's decision, applied at once. Imported text must not speak for them. | [Buttons](notification-buttons.md#buttons) |
+| A press says only what the button shows | It is the person's decision. The service applies it without the model, so imported text cannot change it, and it works while Claude is down. | [A press](notification-buttons.md#a-press) |
 
 ## Compatibility
 

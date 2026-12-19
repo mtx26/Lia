@@ -21,9 +21,10 @@ twice: a replayed reply is only read when the first one never reached Home Assis
 A leading server may also hand over its questions (``inbox``, ``start_review``: turn tools too):
 each is reviewed in a turn without a person (``app.py``), with only the tools it marks
 ``lia/review`` and those it marks ``lia/proofs``, plus a fixed list of the other servers' reads.
-A tool marked ``lia/proofs`` runs only when each of its ``proofs`` appears word for word in a
-result of the turn: the server's notification quotes them, so the model cannot invent one. A
-review's answer needs at least one; a person's (a button) is theirs and needs none.
+A tool marked ``lia/proofs`` is the review's answer, never given in a conversation. It runs only
+with ``proofs`` (one at least) that each appear word for word in a result of the turn: the
+server's notification quotes them, so the model cannot invent one. A person's answer by a button
+needs no model: ``start_turn`` applies it and gives ``lia/reply`` at once.
 """
 
 import logging
@@ -70,7 +71,8 @@ class Tools:
     review: frozenset[str] = frozenset()
     """Tools a review turn may use (``lia/review``)."""
     proofs: frozenset[str] = frozenset()
-    """Tools whose ``proofs`` must be quoted from the turn's results (``lia/proofs``)."""
+    """Lia's answer in a review: its ``proofs`` must be quoted from the turn's results
+    (``lia/proofs``)."""
 
     def serves(self, name: str) -> bool:
         return name in self.protocol or any(tool["name"] == name for tool in self.tools)
@@ -78,7 +80,13 @@ class Tools:
     def reviewing(self, *, lead: bool, allowed: frozenset[str]) -> "Tools":
         """The tools of a review turn: the leading server's marked ones (``lia/review``, and
         ``lia/proofs``: its answer, checked), another server's named in ``allowed``."""
-        keep = (self.review | self.proofs) if lead else allowed
+        return self._only((self.review | self.proofs) if lead else allowed)
+
+    def talking(self) -> "Tools":
+        """The tools of a conversation: all but the answer of a review (``lia/proofs``)."""
+        return self._only(frozenset(tool["name"] for tool in self.tools) - self.proofs)
+
+    def _only(self, keep: frozenset[str]) -> "Tools":
         tools = [tool for tool in self.tools if tool["name"] in keep]
         names = frozenset(tool["name"] for tool in tools)
         return Tools(
@@ -195,7 +203,8 @@ class ServerSession:
     async def start(
         self, text: str, conversation_id: str, user_id: str | None, key: str | None, tools: Tools
     ) -> ServerTurn | Reply:
-        """The turn of the message, or the reply the server already gave for ``key``."""
+        """The turn of the message, or the server's reply at once: a button it applied, or the
+        reply it already gave for ``key``."""
         arguments: dict[str, Any] = {"text": text, "conversation_id": conversation_id}
         if user_id is not None:  # else the server's own default user
             arguments["user_id"] = user_id
@@ -297,7 +306,7 @@ class Message:
     ) -> None:
         self._text, self._lead, self._plain, self._proofs = text, lead, plain, proofs
         self._review = review
-        """No person in the turn: an answer needs a proof, and only the leading server notifies."""
+        """No person in the turn: only the leading server notifies."""
         self._read: list[Read] = []
         """The results a proof may quote."""
         self._changed = False
@@ -314,7 +323,7 @@ class Message:
 
     async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
         if call.name in self._proofs:
-            if refused := unproven(call.arguments, self._read, required=self._review):
+            if refused := unproven(call.arguments, self._read):
                 return {"ok": False, "error": refused}  # never sent to the server
             return await self._act(call, calls)  # its result repeats the answer: no proof
         outcome = await self._act(call, calls)
@@ -404,14 +413,13 @@ class Read:
         )
 
 
-def unproven(arguments: dict[str, Any], read: list[Read], *, required: bool) -> str | None:
-    """Why the call's ``proofs`` are refused, or None: each must be an extract, word for word,
-    of a result the model read in this turn (never an error, which may echo the model).
-    ``required``: at least one."""
+def unproven(arguments: dict[str, Any], read: list[Read]) -> str | None:
+    """Why the call's ``proofs`` are refused, or None: at least one, each an extract, word for
+    word, of a result the model read in this turn (never an error, which may echo the model)."""
     proofs = arguments.get("proofs") or []
     if not isinstance(proofs, list) or not all(isinstance(proof, str) for proof in proofs):
         return "proofs : une liste d'extraits mot pour mot des résultats d'outils de ce tour"
-    if required and not proofs:
+    if not proofs:
         return "aucune preuve : cite un extrait exact d'un résultat d'outil, ou réponds sans avis."
     for proof in proofs:
         if not any(result.proves(proof) for result in read):

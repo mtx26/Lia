@@ -1,6 +1,7 @@
 """In-process MCP servers for Lia's tests: a fake Tempo that hands its questions over (the
-contract of Tempo 0.24: ``inbox``, ``start_review``, ``answer_question``) or not (0.22), and
-plain servers. Lia talks to them with its real MCP client, in memory."""
+contract of Tempo 0.24: ``inbox``, ``start_review``, ``answer_question`` in a review, a button
+applied by ``start_turn``) or not (0.22), and plain servers. Lia talks to them with its real MCP
+client, in memory."""
 
 import json
 from collections.abc import AsyncIterator, Callable
@@ -27,8 +28,10 @@ def _tool(name: str, **meta: bool) -> types.Tool:
 
 
 class FakeTempo:
-    """Records every call it receives; decides as Tempo does: an answer applies alone only
-    when it is in ``AUTONOMY`` with proofs, else the notification asks the person."""
+    """Records every call it receives; decides as Tempo does: Lia's answer, in a review, applies
+    alone only when it is in ``AUTONOMY`` with proofs, else the notification asks the person. A
+    message that is exactly a choice of the thread's question is applied at once, without a
+    turn."""
 
     def __init__(self, items: list[dict[str, Any]], *, inbox: bool = True) -> None:
         self.items = items
@@ -37,6 +40,8 @@ class FakeTempo:
         self.handed: set[str] = set()
         self.applied: list[tuple[str, str]] = []
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.replies: dict[str | None, dict[str, Any]] = {}
+        """The replies kept by idempotency key."""
         self.notes_per_end = 1
         self.fails: set[tuple[str, str]] = set()
         """(tool, item): the calls of a review that fail."""
@@ -78,22 +83,33 @@ class FakeTempo:
 
     def end(self, turn: dict[str, Any]) -> dict[str, Any]:
         review, answer = turn["review"], turn.get("answer")
-        item_id = review or turn["thread"].removeprefix("lia-tempo-")
-        if review is None:  # a person's answer (a button): applied, its note replaces the question
-            if answer is None:
-                return {"reply": "ok", "status": "informative"}
-            self.applied.append((item_id, answer[0]))
-            notes = [{**self.note(item_id), "message": f"Réponse appliquée : {answer[0]}"}]
+        if review is None:
+            return {"reply": "ok", "status": "informative"}
+        self.handed.add(review)
+        if answer is None:  # the question as it is
+            notes = [self.note(review)]
         else:
-            self.handed.add(item_id)
-            if answer is None:  # the question as it is
-                notes = [self.note(item_id)]
-            else:
-                choice, proofs = answer
-                if choice in AUTONOMY and proofs:
-                    self.applied.append((item_id, choice))
-                notes = [self.note(item_id, f"{choice} : « {' / '.join(proofs)} »")]
+            choice, proofs = answer
+            if choice in AUTONOMY and proofs:
+                self.applied.append((review, choice))
+            notes = [self.note(review, f"{choice} : « {' / '.join(proofs)} »")]
         return {"reply": "ok", "status": "completed", "notify": notes * self.notes_per_end}
+
+    def press(self, text: str, thread: str) -> dict[str, Any] | None:
+        """The reply to a button of the thread's question, applied; None: an ordinary message."""
+        item_id = thread.removeprefix("lia-tempo-")
+        item = next((item for item in self.items if item["id"] == item_id), None)
+        if not self.serves_inbox or item is None or text not in item["choices"]:
+            return None
+        self.applied.append((item_id, text))
+        said = f"Réponse appliquée : {text}"
+        return {
+            "reply": said,
+            "status": "completed",
+            "changed": True,
+            "used_llm": False,
+            "notify": [{**self.note(item_id), "message": said}],
+        }
 
     def server(self) -> Server[Any]:
         async def list_tools(_: Any, __: Any) -> types.ListToolsResult:
@@ -120,6 +136,14 @@ class FakeTempo:
                     {"prompt": f"[revue] {self.item(item_id)['text']}"}, {"lia/turn": turn}
                 )
             if name == "start_turn":
+                key = arguments.get("idempotency_key")
+                reply = self.replies.get(key) or self.press(
+                    arguments["text"], arguments["conversation_id"]
+                )
+                if reply is not None:
+                    if key is not None:
+                        self.replies[key] = reply
+                    return _result({}, {"lia/reply": reply})
                 turn = {"review": None, "thread": arguments["conversation_id"], "answer": None}
                 return _result({"prompt": arguments["text"]}, {"lia/turn": turn})
             if name in {"end_turn", "interrupt_turn"}:

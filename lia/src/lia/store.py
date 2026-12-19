@@ -148,9 +148,14 @@ class Store:
         said: str,
         answered: str,
         display: list[Any] | None = None,
+        *,
+        once: bool = False,
     ) -> None:
         """The user's message and the answer with its blocks; messages past their retention are
-        deleted."""
+        deleted. ``once``: nothing when they already end the conversation (a message sent again)."""
+        last = self.messages(scope, conversation)[-2:] if once else []
+        if [message["content"] for message in last] == [said, answered]:
+            return
         now = datetime.now(UTC)
         shown = json.dumps(display) if display else None
         with self._connect() as db:

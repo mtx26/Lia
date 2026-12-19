@@ -40,6 +40,8 @@ The server that serves `inbox` and `start_review` leads each review. Both are tu
 | Other servers | Only the names in `LIA_REVIEW_TOOLS` (default `moodle_deadlines`). |
 | Another leading server | None. |
 
+A tool marked `lia/proofs` exists only in a review: a conversation never gets it.
+
 `readOnlyHint` is never trusted. A tool outside this set is refused before any server is called.
 
 ## Proof check
@@ -52,7 +54,7 @@ returns an error to the model and does not call the server.
 | Word for word | Each proof is an extract, 3 letters or digits at least, of one text value in a successful tool result of the same turn. |
 | Never proof | The prompt, errors and failed results, numbers, field names, the result of a `lia/proofs` tool. |
 | Not the model's own words | A tool may repeat its arguments, so a text that contains something the model sent in that call (3 characters or more, any case or spacing) proves nothing. The same text read by another call, without that filter, counts. |
-| At least one, in a review | Without proof there is no advice. In a conversation the answer is the person's: an empty list is accepted. |
+| At least one | Without proof there is no advice. |
 
 The check proves that a text was read, not that it is relevant. The service shows the proof to
 the person.

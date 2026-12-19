@@ -16,8 +16,8 @@ So a "separate message" is at best a second paragraph of the same reply.
 
 ## Why the notification is better anyway
 
-- An answer must be given in the question's thread (`lia-tempo-<id>`). Tempo applies
-  `answer_question` only there. An answer in the person's usual conversation would not apply.
+- A fixed answer counts only in the question's thread (`lia-tempo-<id>`). The same words in the
+  person's usual conversation are an ordinary message.
 - The notification carries the service's buttons. One press answers.
 - Every open question already reaches Lia's inbox and is sent once, by Lia alone. Asking it in
   the conversation as well would ask it twice.

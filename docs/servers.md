@@ -23,6 +23,9 @@ A server that serves the turn tools (marked `lia/protocol`) leads the turn. The 
 | `end_turn` | `{"text", "said"}` | The reply (`_meta` `lia/reply`). |
 | `interrupt_turn` | `{"reason"}` | The reply (`_meta` `lia/reply`). |
 
+`start_turn` replies at once, without the model, in two cases. The message is exactly a choice of
+the thread's question (a notification button), or the `idempotency_key` already has its reply.
+
 `conversation_id` is also the thread at the server. A request waiting for an answer is answered
 in the conversation where it was asked.
 
@@ -44,7 +47,7 @@ Marks are `_meta` keys. On a tool they describe it. On a result they report on t
 | `lia/protocol` | tool | A turn tool. Never given to the model. |
 | `lia/first` | tool | Runs before the other calls of the same answer. For the person's decisions. |
 | `lia/review` | tool | Given to the model in a review turn ([inbox.md](inbox.md)). |
-| `lia/proofs` | tool | Its `proofs` argument is checked before the call ([inbox.md](inbox.md#proof-check)). |
+| `lia/proofs` | tool | The answer of a review, given to the model only there. Its `proofs` argument is checked before the call ([inbox.md](inbox.md#proof-check)). |
 | `lia/turn` | result | The turn state, sent back with each call. |
 | `lia/reply` | result | The turn's reply. The turn has ended. |
 | `lia/changed` | result | A plain call changed something. |
