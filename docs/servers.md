@@ -1,0 +1,70 @@
+# Protocol for MCP servers (reference)
+
+Lia connects to every server of `LIA_SERVERS` for each message. It gives the model the
+servers' instructions and tools. A service needs nothing else to work with Lia.
+
+## Instructions and tools
+
+| Rule | Detail |
+|---|---|
+| Instructions | Each server's MCP instructions. With several servers, one section per server. |
+| Tool names | A name already served by an earlier server is left out. |
+| Unreachable server | Skipped and named to the model. All unreachable: `503`. |
+| Connection | One server after another, each within `LIA_CALL_TIMEOUT_SECONDS`. |
+
+## Leading server
+
+A server that serves the turn tools (marked `lia/protocol`) leads the turn. The first one in
+`LIA_SERVERS` order leads. Another one is left out of that message.
+
+| Tool | Called by Lia | Result |
+|---|---|---|
+| `start_turn` | `{"text", "conversation_id", "user_id"?, "idempotency_key"?}` | A turn: `prompt`, `_meta` `lia/turn`. Or a reply at once: `_meta` `lia/reply`. |
+| `end_turn` | `{"text", "said"}` | The reply (`_meta` `lia/reply`). |
+| `interrupt_turn` | `{"reason"}` | The reply (`_meta` `lia/reply`). |
+
+`conversation_id` is also the thread at the server. A request waiting for an answer is answered
+in the conversation where it was asked.
+
+`said` lists the earlier messages given to the model. Tempo 0.22 needs it to avoid repeating its
+open question. Tempo 0.23 ignores it.
+
+Every model call to a leading server's tool carries `_meta` `lia/turn` (the turn) and
+`lia/calls` (the number of calls in the model's answer). The result that ends the turn carries
+`lia/reply`.
+
+Without a leading server, Lia writes the reply: the model's text.
+
+## Marks
+
+Marks are `_meta` keys. On a tool they describe it. On a result they report on the call.
+
+| Mark | On | Meaning |
+|---|---|---|
+| `lia/protocol` | tool | A turn tool. Never given to the model. |
+| `lia/first` | tool | Runs before the other calls of the same answer. For the person's decisions. |
+| `lia/review` | tool | Given to the model in a review turn ([inbox.md](inbox.md)). |
+| `lia/proofs` | tool | Its `proofs` argument is checked before the call ([inbox.md](inbox.md#proof-check)). |
+| `lia/turn` | result | The turn state, sent back with each call. |
+| `lia/reply` | result | The turn's reply. The turn has ended. |
+| `lia/changed` | result | A plain call changed something. |
+| `lia/display` | result | Blocks to show beside the text ([api.md](api.md)). |
+| `lia/notify` | result | Notifications to send ([api.md](api.md)). |
+
+The tools of non-leading servers are plain calls. They carry no user.
+
+## Loop
+
+| Rule | Value |
+|---|---|
+| Budget | 90 s of wall clock. No new model call once spent: the turn is interrupted. |
+| Answer cut or empty | The turn is interrupted. |
+| Messages at once | One per person. |
+
+## Known limits with several servers
+
+Failures are rare, so these are not handled:
+
+- A failure after a plain call says nothing changed, although the plain server may have changed
+  something.
+- A network failure of any server during a message ends the whole message (`503`).

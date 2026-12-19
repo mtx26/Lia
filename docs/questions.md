@@ -1,0 +1,89 @@
+# How Lia handles the services' questions (explanation)
+
+A service sometimes needs the person: « Is this class an exam? », « Are you going to class? »,
+an unknown place, a conflict, a source's proposal. The service no longer sends these questions
+to the phone itself. It hands them to Lia.
+
+Lia asks itself each question first, without the person. Then exactly one of three things
+happens:
+
+| Outcome | What the person gets |
+|---|---|
+| The question is no longer relevant | Nothing. |
+| The service lets Lia answer alone, and Lia has proof | A silent notification with the proof and a button to correct it. |
+| Anything else | One notification: the question, Lia's advice with its proof, and buttons. |
+
+## Who does what
+
+| Part | Role |
+|---|---|
+| The service (Tempo) | Owns its questions, their choices and what Lia may answer alone. Decides. Writes every text of the notification. |
+| Lia | Reviews each question with the model and read-only tools. Gives advice: a choice and proofs. Knows no question type and keeps no rule. |
+| Lia's Home Assistant integration | Asks Lia to review, sends the notifications, turns a button press into a message to Lia. |
+| `script.notifier` | The home's single notification gateway. Delivers. Never removes duplicates. |
+
+The subject `questions` belongs to Lia alone. No other emitter sends it.
+
+## The flow
+
+```mermaid
+sequenceDiagram
+    actor Person
+    participant Phone
+    participant TempoHA as Tempo integration
+    participant HA as Lia integration
+    participant Lia
+    participant Tempo as Tempo MCP server
+    participant Model as Gemini
+
+    TempoHA->>HA: event lia_inbox
+    HA->>Lia: POST /v1/inbox
+    Lia->>Tempo: inbox
+    Tempo-->>Lia: items not yet handed over
+    loop each item, one at a time
+        Lia->>Tempo: start_review(item)
+        Tempo-->>Lia: prompt of a review turn, no person
+        Lia->>Model: prompt and read-only tools
+        Model-->>Lia: read calls
+        Lia->>Tempo: read tools marked lia/review
+        Model-->>Lia: answer_question(choice, proofs)
+        Note over Lia: each proof must appear word for word in a result of the turn
+        Lia->>Tempo: answer_question
+        Lia->>Tempo: end_turn, or interrupt_turn if the model cannot finish
+        Tempo-->>Lia: zero or one notification, tag lia-tempo-q1
+    end
+    Lia-->>HA: notify list
+    HA->>Phone: script.notifier, subject questions, buttons in thread lia-tempo-q1
+    Person->>Phone: presses « Cours normal »
+    Phone->>HA: mobile_app_notification_action
+    HA->>Lia: POST /v1/conversation, text Cours normal, thread lia-tempo-q1, the person
+    Lia->>Tempo: turn in thread lia-tempo-q1, answer_question
+    Tempo-->>Lia: reply with a notification, same tag
+    Lia-->>HA: reply
+    HA->>Phone: script.notifier, same tag, replaces the question
+```
+
+Home Assistant also calls `POST /v1/inbox` once it has started, because questions announced
+while it was stopped fired no event.
+
+## Guarantees
+
+| Guarantee | Why | Rules |
+|---|---|---|
+| One question, one notification | The gateway removes no duplicate, so none may be sent. The service hands a question over once, and only Lia sends it. | [One call at a time](notification-buttons.md#when-lia-reviews-the-questions) |
+| A review changes nothing | Nobody is there to agree, and the model reads imported text that may try to give it orders. | [Tools of a review turn](inbox.md#tools-of-a-review-turn) |
+| No advice without evidence | The person, or the service, decides on it. Lia writes nothing else: the text is the service's. | [Proof check](inbox.md#proof-check) |
+| The service decides | It alone knows what an answer does. Tempo keeps what Lia may answer alone in `LIA_AUTONOMY`. | [Server protocol](inbox.md#server-protocol) |
+| A failure delays a question, or sends it without advice | Each question still needs its answer, and a question handed over is not handed over again. | [Failures](inbox.md#failures) |
+| A press says only what the button shows | It is the person's decision, applied at once. Imported text must not speak for them. | [Buttons](notification-buttons.md#buttons) |
+
+## Compatibility
+
+A service that does not serve `inbox` (Tempo before 0.24) gets no review. `POST /v1/inbox`
+then returns an empty list. Conversations work as before.
+
+## Details
+
+- Endpoint, server tools and failures: [inbox.md](inbox.md).
+- Buttons and presses in Home Assistant: [notification-buttons.md](notification-buttons.md).
+- Why a question is not added to Lia's spoken reply: [questions-in-assist.md](questions-in-assist.md).

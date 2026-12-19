@@ -12,18 +12,18 @@ dropped connection reads the reply the first attempt never delivered).
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from homeassistant.components import conversation
-from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import intent
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import LiaConfigEntry
 from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import CONVERSATION_PREFIX, DOMAIN, EVENT_REPLY, LOGGER, NOTIFY_SCRIPT, URGENCES
+from .const import CONVERSATION_PREFIX, DOMAIN, LOGGER
+from .notifications import deliver
 
 PARALLEL_UPDATES = 1
 
@@ -46,31 +46,6 @@ def lia_conversation(conversation_id: str) -> str | None:
     Assist's dialog (a new ULID each time it opens), which continues the person's last
     conversation."""
     return conversation_id if conversation_id.startswith(CONVERSATION_PREFIX) else None
-
-
-async def notify(hass: HomeAssistant, notes: Any, context: Context) -> None:
-    """Send Lia's notifications through the gateway; a malformed one is skipped (logged)."""
-    for note in notes if isinstance(notes, list) else []:
-        if not (
-            isinstance(note, dict)
-            and isinstance(note.get("message"), str)
-            and note["message"].strip()
-            and isinstance(note.get("sujet"), str)
-            and note["sujet"].strip()
-        ):
-            LOGGER.warning("Lia notification skipped: message and sujet required")
-            continue
-        fields: dict[str, Any] = {"message": note["message"], "sujet": note["sujet"]}
-        if isinstance(note.get("title"), str):
-            fields["title"] = note["title"]
-        if note.get("urgence") in URGENCES:
-            fields["urgence"] = note["urgence"]
-        if isinstance(note.get("data"), dict):
-            fields["data"] = note["data"]
-        try:
-            await hass.services.async_call(*NOTIFY_SCRIPT, fields, context=context)
-        except HomeAssistantError as err:  # the gateway is missing or failed: never the reply
-            LOGGER.warning("Lia notification not delivered: %s", err)
 
 
 def _messages(language: str | None) -> dict[str, str]:
@@ -132,13 +107,7 @@ class LiaConversationEntity(conversation.ConversationEntity):
             return self._error(user_input, chat_log, texts["error"])
 
         summary = str(result.get("reply") or "").strip() or texts["not_understood"]
-        if result.get("servers"):
-            self.hass.bus.async_fire(
-                EVENT_REPLY,
-                {"servers": list(result["servers"]), "reply": result},
-                context=user_input.context,
-            )
-        await notify(self.hass, result.get("notify"), user_input.context)
+        await deliver(self.hass, result, user_input.context)
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)
         )

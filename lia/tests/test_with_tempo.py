@@ -162,6 +162,13 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert [m["content"] for m in history][-2:] == ["oui", done["reply"]]
 
 
+def test_a_tempo_without_an_inbox_gives_no_question(tempo: str, tmp_path: Path) -> None:
+    chat = ScriptedChat()
+    answer = lia(tempo, tmp_path, chat).post("/v1/inbox")
+    assert (answer.status_code, answer.json()) == (200, {"notify": []})
+    assert chat.opened == []
+
+
 def test_a_gemini_outage_leaves_nothing(tempo: str, tmp_path: Path) -> None:
     chat = ScriptedChat(
         calls(("upsert_place", {**PLACE, "place_id": "gare", "name": "Gare", "latitude": 50.45})),

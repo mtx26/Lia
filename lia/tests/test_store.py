@@ -7,7 +7,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from lia.store import Store, user_scope
+from lia.store import Store, new_conversation, user_scope
 
 
 def test_the_model_gets_the_last_40_messages_of_its_conversation(tmp_path: Path) -> None:
@@ -42,6 +42,19 @@ def test_conversations_are_listed_last_used_first_named_after_their_first_messag
     ]
     assert store.latest(me) == "lia-a"
     assert store.conversations(user_scope("other")) == []
+
+
+def test_a_question_s_thread_is_never_the_last_conversation(tmp_path: Path) -> None:
+    """A button answers in the service's thread; what the person says next (Assist, voice: no
+    conversation named) continues their own conversation, or a new one."""
+    store = Store(tmp_path / "lia.sqlite3")
+    me, mine = user_scope("me"), new_conversation()
+    store.remember(me, "lia-tempo-q1", "Cours normal", "Noté.")
+    assert store.latest(me) is None
+    store.remember(me, mine, "bonjour", "Bonjour !")
+    store.remember(me, "lia-tempo-0", "Examen", "Noté.")
+    assert store.latest(me) == mine
+    assert [c["id"] for c in store.conversations(me)] == ["lia-tempo-0", mine, "lia-tempo-q1"]
 
 
 def test_a_reply_keeps_the_blocks_the_services_showed(tmp_path: Path) -> None:

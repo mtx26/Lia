@@ -3,7 +3,9 @@
 Lia (the ``lia`` service of the maison repository) holds the conversation with Gemini and uses
 the services of the home through their MCP servers. This integration provides the Assist agent
 and the choice of the Gemini model; each service keeps its own integration (entities, display)
-and listens to the ``lia_reply`` event.
+and listens to the ``lia_reply`` event. The services' questions reach the person through it:
+Lia reviews them on ``lia_inbox`` and the buttons of their notifications answer Lia
+(``questions.py``).
 """
 
 from __future__ import annotations
@@ -23,10 +25,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import CARD_URL, DOMAIN
+from .const import ACTION_EVENT, CARD_URL, DOMAIN, EVENT_INBOX
+from .notifications import BUTTONS, Buttons
+from .questions import Inbox, Presses
 
 PLATFORMS: list[Platform] = [Platform.CONVERSATION]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -101,10 +106,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: LiaConfigEntry) -> bool:
             translation_placeholders={"error": str(err)},
         ) from err
     entry.runtime_data = client
+    buttons = Buttons(hass)
+    await buttons.async_load()
+    hass.data[BUTTONS] = buttons
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    inbox, presses = Inbox(hass, entry, client), Presses(hass, entry, client, buttons)
+    entry.async_on_unload(hass.bus.async_listen(EVENT_INBOX, inbox.request))
+    entry.async_on_unload(hass.bus.async_listen(ACTION_EVENT, presses.handle))
+    # Questions announced while Home Assistant was stopped fired no event.
+    entry.async_on_unload(async_at_started(hass, inbox.request))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: LiaConfigEntry) -> bool:
     """Unload a config entry."""
+    hass.data.pop(BUTTONS, None)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

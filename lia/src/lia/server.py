@@ -17,13 +17,21 @@ delivered by Lia's Home Assistant integration through ``script.notifier``, the h
 notification gateway. The server decides what to notify (a reminder the person confirmed, for
 example); a notification lives only in the reply of the turn that caused it, so it is never sent
 twice: a replayed reply is only read when the first one never reached Home Assistant.
+
+A leading server may also hand over its questions (``inbox``, ``start_review``: turn tools too):
+each is reviewed in a turn without a person (``app.py``), with only the tools it marks
+``lia/review`` and those it marks ``lia/proofs``, plus a fixed list of the other servers' reads.
+A tool marked ``lia/proofs`` runs only when each of its ``proofs`` appears word for word in a
+result of the turn: the server's notification quotes them, so the model cannot invent one. A
+review's answer needs at least one; a person's (a button) is theirs and needs none.
 """
 
 import logging
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+import unicodedata
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import httpx2
 from mcp import Client, MCPError
@@ -34,6 +42,7 @@ from lia.loop import Reply, ToolCall
 
 TURN, CALLS, REPLY, CHANGED = "lia/turn", "lia/calls", "lia/reply", "lia/changed"
 DISPLAY, NOTIFY = "lia/display", "lia/notify"
+PROTOCOL, FIRST, REVIEW, PROOFS = "lia/protocol", "lia/first", "lia/review", "lia/proofs"
 CONFLICT = "idempotency key already used"
 logger = logging.getLogger(__name__)
 
@@ -56,6 +65,31 @@ class Tools:
     """Tools run before the others of an answer (the user's decisions)."""
     leads: bool = False
     """The server serves the turn's own tools (``lia/protocol``)."""
+    protocol: frozenset[str] = frozenset()
+    """The turn's own tools, never given to the model."""
+    review: frozenset[str] = frozenset()
+    """Tools a review turn may use (``lia/review``)."""
+    proofs: frozenset[str] = frozenset()
+    """Tools whose ``proofs`` must be quoted from the turn's results (``lia/proofs``)."""
+
+    def serves(self, name: str) -> bool:
+        return name in self.protocol or any(tool["name"] == name for tool in self.tools)
+
+    def reviewing(self, *, lead: bool, allowed: frozenset[str]) -> "Tools":
+        """The tools of a review turn: the leading server's marked ones (``lia/review``, and
+        ``lia/proofs``: its answer, checked), another server's named in ``allowed``."""
+        keep = (self.review | self.proofs) if lead else allowed
+        tools = [tool for tool in self.tools if tool["name"] in keep]
+        names = frozenset(tool["name"] for tool in tools)
+        return Tools(
+            self.instructions,
+            tools,
+            self.first & names,
+            self.leads,
+            self.protocol,
+            self.review & names,
+            self.proofs & names,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +128,8 @@ class ServerTurn:
         return await self._call(call.name, call.arguments, calls)
 
     async def finish(self, text: str, said: list[str]) -> Reply:
+        # Tempo 0.22 adds its open question to the reply unless ``said`` holds it already;
+        # 0.23 ignores ``said``: stop sending it once 0.22 is gone.
         return await self._call("end_turn", {"text": text, "said": said})
 
     async def abort(self, reason: str) -> Reply:
@@ -121,7 +157,11 @@ class ServerSession:
 
     async def tools(self) -> Tools:
         listed = (await self._client.list_tools()).tools
-        served = [tool for tool in listed if not (tool.meta or {}).get("lia/protocol")]
+        served = [tool for tool in listed if not (tool.meta or {}).get(PROTOCOL)]
+
+        def marked(mark: str) -> frozenset[str]:
+            return frozenset(t.name for t in served if (t.meta or {}).get(mark))
+
         return Tools(
             leads=len(served) < len(listed),
             instructions=self._client.instructions or "",
@@ -129,7 +169,10 @@ class ServerSession:
                 {"name": t.name, "description": t.description or "", "input_schema": t.input_schema}
                 for t in served
             ],
-            first=frozenset(t.name for t in served if (t.meta or {}).get("lia/first")),
+            first=marked(FIRST),
+            protocol=frozenset(t.name for t in listed if (t.meta or {}).get(PROTOCOL)),
+            review=marked(REVIEW),
+            proofs=marked(PROOFS),
         )
 
     async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
@@ -158,7 +201,23 @@ class ServerSession:
             arguments["user_id"] = user_id
         if key is not None:
             arguments["idempotency_key"] = key
-        result = await self._client.call_tool("start_turn", arguments)
+        return await self._open("start_turn", arguments, tools)
+
+    async def inbox(self) -> list[dict[str, Any]]:
+        """The server's questions not yet handed over (``inbox``)."""
+        result = await self._client.call_tool("inbox", {})
+        if result.is_error:
+            raise _refused(self._name, _text(result))
+        items = (result.structured_content or {}).get("items") or []
+        return [dict(item) for item in items if isinstance(item, dict)]
+
+    async def review(self, item: dict[str, Any], tools: Tools) -> ServerTurn | Reply:
+        """The review turn of ``item``, without a person, or the server's reply at once (the
+        question is no longer open, for example)."""
+        return await self._open("start_review", {"item": item}, tools)
+
+    async def _open(self, name: str, arguments: dict[str, Any], tools: Tools) -> ServerTurn | Reply:
+        result = await self._client.call_tool(name, arguments)
         if result.is_error:
             raise _refused(self._name, _text(result))
         more = result.meta or {}
@@ -167,6 +226,32 @@ class ServerSession:
         prompt = str((result.structured_content or {}).get("prompt", ""))
         served = frozenset(tool["name"] for tool in tools.tools)
         return ServerTurn(self._name, self._client, prompt, more[TURN], served)
+
+
+class PlainServer(Protocol):
+    """What runs the plain tools of a server that does not lead the turn."""
+
+    name: str
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> Outcome: ...
+
+
+class OneCallServer:
+    """A plain server connected for each call alone (a review's). A connection that drops or
+    times out cancels everything run inside it: here only the call, which the model reads as
+    an error, never the review."""
+
+    def __init__(
+        self, name: str, connection: Callable[[], AbstractAsyncContextManager[ServerSession]]
+    ) -> None:
+        self.name, self._connection = name, connection
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
+        try:
+            async with self._connection() as session:
+                return await session.call(name, arguments)
+        except ServerUnavailableError as exc:
+            return Outcome({"ok": False, "error": str(exc)})
 
 
 def _refused(name: str, detail: str) -> RuntimeError:
@@ -201,8 +286,20 @@ class Message:
     """The turn of one message over the servers of Lia (``loop.TurnPort``): the leading server's
     turn when there is one, and the plain tools of the others."""
 
-    def __init__(self, text: str, lead: ServerTurn | None, plain: dict[str, ServerSession]) -> None:
-        self._text, self._lead, self._plain = text, lead, plain
+    def __init__(
+        self,
+        text: str,
+        lead: ServerTurn | None,
+        plain: Mapping[str, PlainServer],
+        proofs: frozenset[str] = frozenset(),
+        *,
+        review: bool = False,
+    ) -> None:
+        self._text, self._lead, self._plain, self._proofs = text, lead, plain, proofs
+        self._review = review
+        """No person in the turn: an answer needs a proof, and only the leading server notifies."""
+        self._read: list[Read] = []
+        """The results a proof may quote."""
         self._changed = False
         self._display: list[dict[str, Any]] = []
         self._notify: list[dict[str, Any]] = []
@@ -216,6 +313,16 @@ class Message:
         return self._lead is not None and self._lead.ended()
 
     async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+        if call.name in self._proofs:
+            if refused := unproven(call.arguments, self._read, required=self._review):
+                return {"ok": False, "error": refused}  # never sent to the server
+            return await self._act(call, calls)  # its result repeats the answer: no proof
+        outcome = await self._act(call, calls)
+        if outcome.get("ok") is not False and not self.ended():
+            self._read.append(Read(texts(outcome), texts(call.arguments)))
+        return outcome
+
+    async def _act(self, call: ToolCall, calls: int) -> dict[str, Any]:
         session = self._plain.get(call.name)
         if session is not None:
             if session.name not in self.servers:
@@ -223,7 +330,8 @@ class Message:
             plain = await session.call(call.name, call.arguments)
             self._changed |= plain.changed
             self._display += [{**block, "server": session.name} for block in plain.display]
-            self._notify += plain.notify
+            if not self._review:  # a review's only notification is the leading server's
+                self._notify += plain.notify
             return plain.result
         if self._lead is not None:
             outcome = await self._lead.act(call, calls)
@@ -253,6 +361,66 @@ class Message:
         call changed something (the leading server knows only its own changes)."""
         changed = bool(reply.get("changed")) or self._changed
         return shown({**reply, "changed": changed}, self.servers, self._display, self._notify)
+
+
+def texts(value: Any) -> list[str]:
+    """The texts of a result, at any depth (not its keys)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in texts(item)]
+    if isinstance(value, list | tuple):
+        return [text for item in value for text in texts(item)]
+    return []
+
+
+MEANINGFUL = 3
+"""Letters or digits. Anything shorter (an id, a letter, a quote mark) is found by chance in any
+text: neither a proof nor the model's words given back."""
+
+
+def plain(text: str) -> str:
+    """The text as compared: a tool may repeat an argument in another case or spacing."""
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+@dataclass(frozen=True, slots=True)
+class Read:
+    """A successful result of the turn: its texts, and those the model sent to get it."""
+
+    texts: list[str]
+    sent: list[str]
+
+    def proves(self, proof: str) -> bool:
+        """The proof is in a text of the result that owes nothing to the model: a tool may repeat
+        its arguments (« X » : unknown place), so a text holding something the model sent proves
+        nothing, and neither does a part of what it sent."""
+        sent = [plain(text) for text in self.sent]
+        if sum(map(str.isalnum, proof)) < MEANINGFUL or any(plain(proof) in text for text in sent):
+            return False
+        own = [text for text in sent if len(text) >= MEANINGFUL]
+        return any(
+            proof in text and not any(words in plain(text) for words in own) for text in self.texts
+        )
+
+
+def unproven(arguments: dict[str, Any], read: list[Read], *, required: bool) -> str | None:
+    """Why the call's ``proofs`` are refused, or None: each must be an extract, word for word,
+    of a result the model read in this turn (never an error, which may echo the model).
+    ``required``: at least one."""
+    proofs = arguments.get("proofs") or []
+    if not isinstance(proofs, list) or not all(isinstance(proof, str) for proof in proofs):
+        return "proofs : une liste d'extraits mot pour mot des résultats d'outils de ce tour"
+    if required and not proofs:
+        return "aucune preuve : cite un extrait exact d'un résultat d'outil, ou réponds sans avis."
+    for proof in proofs:
+        if not any(result.proves(proof) for result in read):
+            return (
+                f"preuve introuvable mot pour mot dans les résultats d'outils de ce tour : "
+                f"« {proof} ». Recopie un extrait exact d'un texte (ni nombre, ni nom de champ, "
+                "ni tes propres arguments : relis sans ce filtre), ou réponds sans avis."
+            )
+    return None
 
 
 def shown(
@@ -300,6 +468,7 @@ def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
         )
     seen: set[str] = set()
     first: set[str] = set()
+    proofs: set[str] = set()
     merged: list[dict[str, Any]] = []
     for name, server_tools in tools.items():
         for tool in server_tools.tools:
@@ -312,6 +481,11 @@ def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
             merged.append(tool)
             if tool["name"] in server_tools.first:
                 first.add(tool["name"])
+            if tool["name"] in server_tools.proofs:
+                proofs.add(tool["name"])
     return Tools(
-        instructions="\n\n".join(p for p in parts if p), tools=merged, first=frozenset(first)
+        instructions="\n\n".join(p for p in parts if p),
+        tools=merged,
+        first=frozenset(first),
+        proofs=frozenset(proofs),
     )

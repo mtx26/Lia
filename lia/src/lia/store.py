@@ -20,6 +20,9 @@ its last message."""
 TITLE_LENGTH = 60
 """A conversation is named after its first message, cut to this length."""
 
+SERVICE_THREAD = "lia-*[^0-9a-f]*"
+"""A thread named by a service: not only hexadecimal after ``lia-`` (``new_conversation``)."""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS message (
     scope TEXT NOT NULL,
@@ -97,12 +100,14 @@ class Store:
         ]
 
     def latest(self, scope: str) -> str | None:
-        """The person's conversation used last (none yet: None)."""
+        """The person's conversation used last (none yet: None): what a message without a
+        conversation continues. Never a service's thread (``lia-tempo-<id>``, where a button
+        answers a question): what the person says next is not about it."""
         with self._connect() as db:
             row = db.execute(
-                "SELECT conversation FROM message WHERE scope = ? "
+                "SELECT conversation FROM message WHERE scope = ? AND conversation NOT GLOB ? "
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                (scope,),
+                (scope, SERVICE_THREAD),
             ).fetchone()
         return None if row is None else str(row[0])
 

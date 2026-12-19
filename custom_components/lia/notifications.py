@@ -1,0 +1,160 @@
+"""Lia's notifications, sent through the home's gateway, and the buttons of a Lia thread.
+
+A notification whose ``data.tag`` names a Lia thread (``lia-…``, such as ``lia-tempo-<id>``)
+may carry buttons in ``data.actions``: ``{"title": …}`` for a fixed answer, or ``{"title": …,
+"behavior": "textInput"}`` for a free one (« Répondre »). The server that writes the
+notification knows nothing of Home Assistant: this module gives each button its action
+``LIA_<nonce>_<index>_<thread>`` and keeps the notification. A press then says the title, or the
+text typed, to Lia in that thread (``questions.py``), never the notification's own text: that
+text may quote imported content (an agenda, an e-mail) that must not speak in the person's name.
+
+The nonce is new for each notification: an older one still on a phone (offline, or a second
+phone) has other buttons, or the same ones about something else; pressing it says nothing.
+"""
+
+from __future__ import annotations
+
+import secrets
+from typing import Any
+
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
+from homeassistant.util.hass_dict import HassKey
+
+from .const import (
+    ACTION_PREFIX,
+    CONVERSATION_PREFIX,
+    DOMAIN,
+    EVENT_REPLY,
+    LOGGER,
+    NOTIFY_SCRIPT,
+    URGENCES,
+)
+
+BUTTONS: HassKey[Buttons] = HassKey(f"{DOMAIN}_buttons")
+KEPT_THREADS = 100
+"""Old threads are forgotten: their notification was replaced or dismissed long ago."""
+
+
+def parse_action(action: str) -> str | None:
+    """The thread of a button's action (``wire``); None for any other action."""
+    if not action.startswith(ACTION_PREFIX):
+        return None
+    _, _, rest = action.removeprefix(ACTION_PREFIX).partition("_")
+    _, _, thread = rest.partition("_")
+    return thread if thread.startswith(CONVERSATION_PREFIX) else None
+
+
+def _answers(action: Any) -> bool:
+    """Whether a button answers Lia: titled, without an action of its own (``URI``, for
+    example)."""
+    return (
+        isinstance(action, dict)
+        and isinstance(action.get("title"), str)
+        and bool(action["title"].strip())
+        and str(action.get("action") or ACTION_PREFIX).startswith(ACTION_PREFIX)
+    )
+
+
+def wire(data: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The thread of a notification and its data, each button that answers given its action (the
+    others left as they are). None outside a Lia thread."""
+    tag = data.get("tag")
+    if not isinstance(tag, str) or not tag.startswith(CONVERSATION_PREFIX):
+        return None
+    actions = data.get("actions")
+    if not isinstance(actions, list):
+        return tag, data
+    nonce = secrets.token_hex(4)
+    wired = [
+        action | {"action": f"{ACTION_PREFIX}{nonce}_{index}_{tag}"} if _answers(action) else action
+        for index, action in enumerate(actions)
+    ]
+    return tag, data | {"actions": wired}
+
+
+def said(note: dict[str, Any] | None, pressed: str, reply_text: Any) -> str | None:
+    """What a press says to Lia: the button's title, or the text typed for a free answer. None
+    for a button that is not on the thread's last notification, or nothing typed."""
+    for action in note["data"]["actions"] if note is not None else []:
+        if _answers(action) and action["action"] == pressed:
+            if action.get("behavior") == "textInput":
+                return str(reply_text or "").strip() or None
+            return str(action["title"])
+    return None
+
+
+class Buttons:
+    """The last notification with buttons of each Lia thread, as sent. Saved: a press can come
+    after a restart."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Initialize the store."""
+        self._store: Store[dict[str, dict[str, Any]]] = Store(hass, 1, f"{DOMAIN}.buttons")
+        self._notes: dict[str, dict[str, Any]] = {}
+
+    async def async_load(self) -> None:
+        """Read the saved notifications."""
+        self._notes = await self._store.async_load() or {}
+
+    def get(self, thread: str) -> dict[str, Any] | None:
+        """The last notification of a thread, if it had buttons."""
+        return self._notes.get(thread)
+
+    async def async_keep(self, thread: str, note: dict[str, Any]) -> None:
+        """Keep the notification just sent in ``thread``: it replaces the one before (same
+        tag), whose buttons no longer answer."""
+        self._notes.pop(thread, None)
+        actions = note["data"].get("actions")
+        if isinstance(actions, list) and any(_answers(action) for action in actions):
+            self._notes[thread] = note
+            while len(self._notes) > KEPT_THREADS:
+                del self._notes[next(iter(self._notes))]
+        await self._store.async_save(self._notes)
+
+
+async def notify(hass: HomeAssistant, notes: Any, context: Context) -> set[str]:
+    """Send Lia's notifications through the gateway; a malformed one is skipped (logged).
+    Returns the Lia threads notified."""
+    delivered: set[str] = set()
+    for note in notes if isinstance(notes, list) else []:
+        if not (
+            isinstance(note, dict)
+            and isinstance(note.get("message"), str)
+            and note["message"].strip()
+            and isinstance(note.get("sujet"), str)
+            and note["sujet"].strip()
+        ):
+            LOGGER.warning("Lia notification skipped: message and sujet required")
+            continue
+        fields: dict[str, Any] = {"message": note["message"], "sujet": note["sujet"]}
+        if isinstance(note.get("title"), str):
+            fields["title"] = note["title"]
+        if note.get("urgence") in URGENCES:
+            fields["urgence"] = note["urgence"]
+        wired = None
+        if isinstance(note.get("data"), dict):
+            wired = wire(note["data"])
+            fields["data"] = note["data"] if wired is None else wired[1]
+        try:
+            await hass.services.async_call(*NOTIFY_SCRIPT, fields, context=context)
+        except HomeAssistantError as err:  # the gateway is missing or failed: never the reply
+            LOGGER.warning("Lia notification not delivered: %s", err)
+            continue
+        if wired is not None:
+            thread, _ = wired
+            delivered.add(thread)
+            if (kept := hass.data.get(BUTTONS)) is not None:
+                await kept.async_keep(thread, fields)
+    return delivered
+
+
+async def deliver(hass: HomeAssistant, result: dict[str, Any], context: Context) -> set[str]:
+    """Tell the services' integrations about a reply (``lia_reply``), then send its
+    notifications. Returns the Lia threads notified."""
+    if result.get("servers"):
+        hass.bus.async_fire(
+            EVENT_REPLY, {"servers": list(result["servers"]), "reply": result}, context=context
+        )
+    return await notify(hass, result.get("notify"), context)

@@ -1,6 +1,6 @@
 [project]
 name = "lia"
-version = "0.1.8"
+version = "0.2.0"
 description = "Lia: the home's conversational assistant (Gemini), using the services of the home through their MCP servers."
 license = "MIT"
 requires-python = ">=3.13,<3.14"
@@ -27,7 +27,7 @@ tempo = ["tempo-backend"]
 default-groups = ["dev", "tempo"]
 
 [tool.uv.sources]
-tempo-backend = { git = "https://github.com/mtx26/Tempo", tag = "v0.15.0", subdirectory = "backend" }
+tempo-backend = { git = "https://github.com/mtx26/Tempo", tag = "v0.22.1", subdirectory = "backend" }
 
 [build-system]
 requires = ["hatchling"]

@@ -9,7 +9,12 @@ from uuid import uuid4
 import aiohttp
 from yarl import URL
 
-from .const import CONVERSATION_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_SECONDS, LLM_PROBE_SECONDS
+from .const import (
+    CONVERSATION_TIMEOUT_SECONDS,
+    DEFAULT_TIMEOUT_SECONDS,
+    INBOX_TIMEOUT_SECONDS,
+    LLM_PROBE_SECONDS,
+)
 
 
 class LiaError(Exception):
@@ -103,6 +108,12 @@ class LiaApiClient:
                 if last_attempt or not isinstance(err.__cause__, aiohttp.ServerDisconnectedError):
                     raise
         raise AssertionError("conversation retry did not complete")
+
+    async def inbox(self) -> Any:
+        """POST /v1/inbox: Lia reviews the servers' questions and returns the notifications to
+        send. Never retried: once Lia answers, it has handed the questions over."""
+        result = await self._request("POST", "/v1/inbox", seconds=INBOX_TIMEOUT_SECONDS)
+        return result.get("notify") if isinstance(result, dict) else None
 
     async def _request(
         self,

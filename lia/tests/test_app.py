@@ -118,3 +118,18 @@ def test_the_conversations_of_each_person_for_the_card(tmp_path: Path) -> None:
         "conversation_id": None,
         "messages": [],
     }
+
+
+def test_the_tools_of_a_review_are_named_by_commas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def review_tools() -> frozenset[str]:
+        servers = {"p": "http://p/mcp"}
+        settings = Settings(ha_token=HA, servers=servers, server_tokens={"p": "T" * 32})
+        return settings.review_tools
+
+    assert review_tools() == frozenset({"moodle_deadlines"})
+    monkeypatch.setenv("LIA_REVIEW_TOOLS", "moodle_deadlines, moodle_grades,")
+    assert review_tools() == {"moodle_deadlines", "moodle_grades"}
+    monkeypatch.setenv("LIA_REVIEW_TOOLS", "")
+    assert review_tools() == frozenset()

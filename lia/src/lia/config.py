@@ -1,10 +1,10 @@
 """Lia's settings: variables ``LIA_*`` and Docker secrets (``/run/secrets/lia_*``)."""
 
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Any, Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DOCKER_SECRETS_DIR = Path("/run/secrets")
 
@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     """Lia's token at each server: the secret ``lia_<name>_token`` (read when not given)."""
     call_timeout_seconds: float = 120.0
     """One call to a server (a call may compute for a while, such as a re-plan)."""
+    review_tools: Annotated[frozenset[str], NoDecode] = frozenset({"moodle_deadlines"})
+    """Tools of the other servers that a review turn may use (``LIA_REVIEW_TOOLS``, names
+    separated by commas). A fixed list, since a server's ``readOnlyHint`` is not trusted: only
+    reads that import nothing (never coachbox's ``check_mail``)."""
     data_dir: Path = Path("/data")
     """Lia's SQLite database (history of the conversations, model chosen): a volume."""
 
@@ -35,6 +39,13 @@ class Settings(BaseSettings):
     vertex_region: str = Field(default="global", pattern=r"^[a-z0-9-]{2,40}$")
     vertex_credentials_file: Path = DOCKER_SECRETS_DIR / "lia_gcp_credentials"
     """Service-account JSON key (never in the image or the repository)."""
+
+    @field_validator("review_tools", mode="before")
+    @classmethod
+    def _names(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return frozenset(name.strip() for name in value.split(",") if name.strip())
+        return value
 
     @model_validator(mode="after")
     def _servers_with_their_token(self) -> Self:
