@@ -10,7 +10,11 @@ from homeassistant.components import conversation
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_mock_service,
+)
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from .conftest import BASE, calls
@@ -166,3 +170,34 @@ async def test_the_conversation_of_lia_s_card_is_sent(
     assert result.conversation_id == "lia-0a1b"
     sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
     assert sent[2] == {"text": "message", "conversation_id": "lia-0a1b"}
+
+
+async def test_the_notifications_go_through_the_gateway_once(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Lia's notifications are sent by ``script.notifier`` (the home's gateway), once each; a
+    malformed one is skipped, an unknown urgency left to the gateway's default."""
+    sent = async_mock_service(hass, "script", "notifier")
+    note = {"title": "Rappel", "message": "Pars à 7 h 40", "sujet": "routine", "urgence": "info"}
+    answer = {
+        "reply": "Rappel noté.",
+        "servers": ["planner"],
+        "notify": [note, {"message": "sans sujet"}, {**note, "urgence": "fort", "data": "x"}],
+    }
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
+    await _converse(hass, "Rappelle-moi de partir")
+    await hass.async_block_till_done()
+    assert [call.data for call in sent] == [
+        note,
+        {"title": "Rappel", "message": "Pars à 7 h 40", "sujet": "routine"},
+    ]
+
+
+async def test_without_the_gateway_the_reply_is_still_spoken(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """No ``script.notifier``: the notification is lost (logged), never the reply."""
+    answer = {"reply": "Rappel noté.", "notify": [{"message": "Pars", "sujet": "routine"}]}
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
+    response = await _converse(hass, "Rappelle-moi")
+    assert response.speech["plain"]["speech"] == "Rappel noté."

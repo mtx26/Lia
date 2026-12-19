@@ -11,7 +11,12 @@ servers are plain calls; a result's ``_meta`` ``lia/changed`` says it changed so
 ``lia/display`` gives blocks to show beside the text (as the leading server's reply ``display``):
 ``{"element", "title", "text", "data", "actions"}``, drawn by the element a service's Home
 Assistant integration defines, else by ``text``. Tools marked ``lia/first`` run before the
-others of an answer.
+others of an answer. A result's ``_meta`` ``lia/notify`` (as the leading server's reply
+``notify``) lists notifications to send: ``{"message", "sujet", "title", "urgence", "data"}``,
+delivered by Lia's Home Assistant integration through ``script.notifier``, the home's single
+notification gateway. The server decides what to notify (a reminder the person confirmed, for
+example); a notification lives only in the reply of the turn that caused it, so it is never sent
+twice: a replayed reply is only read when the first one never reached Home Assistant.
 """
 
 import logging
@@ -28,7 +33,7 @@ from mcp.types import CallToolResult, RequestParamsMeta
 from lia.loop import Reply, ToolCall
 
 TURN, CALLS, REPLY, CHANGED = "lia/turn", "lia/calls", "lia/reply", "lia/changed"
-DISPLAY = "lia/display"
+DISPLAY, NOTIFY = "lia/display", "lia/notify"
 CONFLICT = "idempotency key already used"
 logger = logging.getLogger(__name__)
 
@@ -60,6 +65,7 @@ class Outcome:
     result: dict[str, Any]
     changed: bool = False
     display: list[dict[str, Any]] = field(default_factory=list)
+    notify: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _text(result: CallToolResult) -> str:
@@ -140,6 +146,7 @@ class ServerSession:
             dict(result.structured_content or {"ok": True, "text": _text(result)}),
             changed=bool(meta.get(CHANGED)),
             display=list(meta.get(DISPLAY) or []),
+            notify=list(meta.get(NOTIFY) or []),
         )
 
     async def start(
@@ -198,6 +205,7 @@ class Message:
         self._text, self._lead, self._plain = text, lead, plain
         self._changed = False
         self._display: list[dict[str, Any]] = []
+        self._notify: list[dict[str, Any]] = []
         self.servers: list[str] = [lead.name] if lead is not None else []
         """The servers of the turn: the leading one, then those called."""
 
@@ -215,6 +223,7 @@ class Message:
             plain = await session.call(call.name, call.arguments)
             self._changed |= plain.changed
             self._display += [{**block, "server": session.name} for block in plain.display]
+            self._notify += plain.notify
             return plain.result
         if self._lead is not None:
             outcome = await self._lead.act(call, calls)
@@ -243,15 +252,27 @@ class Message:
         """The reply with the servers and blocks of the turn; ``changed`` also when a plain
         call changed something (the leading server knows only its own changes)."""
         changed = bool(reply.get("changed")) or self._changed
-        return shown({**reply, "changed": changed}, self.servers, self._display)
+        return shown({**reply, "changed": changed}, self.servers, self._display, self._notify)
 
 
-def shown(reply: Reply, servers: list[str], more: Sequence[dict[str, Any]] = ()) -> Reply:
+def shown(
+    reply: Reply,
+    servers: list[str],
+    more: Sequence[dict[str, Any]] = (),
+    notify: Sequence[dict[str, Any]] = (),
+) -> Reply:
     """The reply with the servers of the turn and every block to show, each with its server:
-    the reply's own first (written by the leading server, ``servers[0]``), then ``more``."""
+    the reply's own first (written by the leading server, ``servers[0]``), then ``more``; and
+    the notifications of the turn, the reply's own first, then ``notify``."""
     own = [{**block, "server": servers[0]} for block in reply.get("display", [])]
     display = own + list(more)
-    return {**reply, "servers": servers, **({"display": display} if display else {})}
+    notes = list(reply.get("notify", [])) + list(notify)
+    return {
+        **reply,
+        "servers": servers,
+        **({"display": display} if display else {}),
+        **({"notify": notes} if notes else {}),
+    }
 
 
 IDENTITY = (

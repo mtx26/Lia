@@ -200,3 +200,28 @@ def test_a_change_by_a_plain_server_is_in_the_reply(tmp_path: Path) -> None:
     chat = ScriptedChat(calls(("session", {})), says("Séance ajoutée."))
     reply = say(lia(tmp_path, chat, {"planner": QuietLead(), "coach": Plain()}), "Relis mes mails")
     assert reply["changed"] is True and reply["servers"] == ["planner", "coach"]
+
+
+def test_the_notifications_of_the_turn_are_in_the_reply(tmp_path: Path) -> None:
+    """The leading server's notifications first, then those of a plain call (``lia/notify``):
+    Home Assistant sends them through its gateway."""
+    mine = {"message": "Pars à 7 h 40", "sujet": "routine", "urgence": "important"}
+    theirs = {"message": "Séance mardi", "sujet": "coach"}
+
+    class Noting(LeadTurn):
+        async def finish(self, text: str, said: list[str]) -> dict[str, Any]:
+            return {"reply": text, "changed": True, "status": "completed", "notify": [mine]}
+
+    class NotingLead(Lead):
+        async def start(self, text: str, *rest: Any) -> LeadTurn:
+            return Noting(text)
+
+    class NotingCoach(Plain):
+        async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
+            return Outcome({"ok": True}, notify=[theirs])
+
+    chat = ScriptedChat(calls(("session", {})), says("C'est noté."))
+    sessions = {"planner": NotingLead(), "coach": NotingCoach()}
+    reply = say(lia(tmp_path, chat, sessions), "Rappelle-moi de partir")
+    assert reply["notify"] == [mine, theirs]
+    assert "notify" not in say(lia(tmp_path, ScriptedChat(says("Rien.")), {"coach": Plain()}), "?")
