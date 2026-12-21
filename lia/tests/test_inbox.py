@@ -472,6 +472,18 @@ def test_a_button_is_applied_by_tempo_without_the_model(
     assert note["message"] == reply["reply"] == "Réponse appliquée : Cours normal"
 
 
+def test_each_person_reaches_tempo_as_themselves(tmp_path: Path) -> None:
+    """A person's message goes to Tempo with their Home Assistant user; the anonymous voice
+    without one (Tempo's default user): a pending request is never another person's."""
+    tempo = FakeTempo([EXAM])
+    client = lia(tmp_path, ScriptedChat(says("Salut.")), tempo)
+    client.post("/v1/conversation", json=PRESS)
+    client.post("/v1/conversation", json={"text": "Salut"})
+    pressed, anonymous = (arguments for name, arguments in tempo.calls if name == "start_turn")
+    assert pressed["user_id"] == "u1"
+    assert "user_id" not in anonymous
+
+
 def test_a_thread_whose_server_is_away_does_not_go_to_the_model(tmp_path: Path) -> None:
     """Only that server can apply the button: 503, and Home Assistant shows the question again
     with its buttons. The other servers being there changes nothing."""

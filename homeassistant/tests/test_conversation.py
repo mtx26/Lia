@@ -172,6 +172,19 @@ async def test_the_conversation_of_lia_s_card_is_sent(
     assert sent[2] == {"text": "message", "conversation_id": "lia-0a1b"}
 
 
+async def test_the_person_speaking_is_sent(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """The Home Assistant user of the message goes to Lia (``user_id``): each person continues
+    their own conversation, never another's. Without one, none is sent (see above)."""
+    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Oui."})
+    await conversation.async_converse(
+        hass, "message", None, Context(user_id="u2"), language="fr", agent_id=AGENT
+    )
+    sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
+    assert sent[2] == {"text": "message", "user_id": "u2"}
+
+
 async def test_the_notifications_go_through_the_gateway_once(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
