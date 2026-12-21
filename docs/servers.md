@@ -68,6 +68,7 @@ The tools of non-leading servers are plain calls. They carry no user.
 
 Failures are rare, so these are not handled:
 
-- A failure after a plain call says nothing changed, although the plain server may have changed
-  something.
 - A network failure of any server during a message ends the whole message (`503`).
+- When Claude fails and no plain call of the message changed anything, the notifications of
+  these calls (`lia/notify`) are lost: the reply only says that nothing changed
+  ([api.md](api.md#when-claude-is-unavailable)).

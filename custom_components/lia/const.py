@@ -42,4 +42,5 @@ ACTION_PREFIX: Final = "LIA_"
 (``notifications.py``)."""
 UNAVAILABLE: Final = "Lia ne peut pas répondre pour le moment. Réessaie dans un moment."
 LLM_UNAVAILABLE: Final = "llm_unavailable"
-"""``error`` of a reply when Claude could not answer: nothing was changed."""
+"""``error`` of a reply when Claude could not answer: the leading server kept nothing of the
+turn (a question's answer was not applied)."""

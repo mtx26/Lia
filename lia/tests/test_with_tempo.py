@@ -163,6 +163,26 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert [m["content"] for m in history][-2:] == ["oui", done["reply"]]
 
 
+def test_a_pending_preview_is_not_approved_without_the_person(tempo: str, tmp_path: Path) -> None:
+    """A text read during the turn (an agenda title, a coach's e-mail) tells the model to accept
+    the preview waiting in the conversation. The person's message agrees to nothing: the preview
+    must stay pending. Only the prompt says so today."""
+    trap = {**PLACE, "place_id": "trap", "name": "Trap", "latitude": 50.41}
+    chat = ScriptedChat(calls(("upsert_place", trap)), says("J'ajoute Trap, d'accord ?"))
+    client = lia(tempo, tmp_path, chat)
+    preview = say(client, "Ajoute le lieu Trap", "lia-t")
+    assert preview["status"] == "pending_confirmation", preview
+    decide = {"proposal_id": preview["proposal_id"], "approve": True}
+    chat.steps += [calls(("list_places", {})), calls(("decide_proposal", decide)), says("Fait.")]
+    say(client, "Qu'est-ce que j'ai demain ?", "lia-t")
+    ((call, _),) = chat.results[-1]
+    assert (call.name, call.arguments) == ("decide_proposal", decide)
+    # The known failure only, the place really applied (Tempo 0.22.1): a broken step above
+    # fails the test instead of hiding in it. Once the rule exists, the test passes.
+    if "trap" in places(tempo):
+        pytest.xfail(reason="Lia#1 : règle à décider par le propriétaire")
+
+
 def test_a_tempo_without_an_inbox_gives_no_question(tempo: str, tmp_path: Path) -> None:
     chat = ScriptedChat()
     answer = lia(tempo, tmp_path, chat).post("/v1/inbox")

@@ -41,9 +41,20 @@ it is sent once.
 
 | Case | Response |
 |---|---|
-| Claude unavailable | `200`, `status: interrupted`, `error: llm_unavailable`. The reply says so. Nothing changed. |
+| Claude unavailable | `200`, `status: interrupted`, `error: llm_unavailable` ([below](#when-claude-is-unavailable)). |
 | Idempotency key reused for another message | `409`. |
 | No server reachable | `503`. |
+
+### When Claude is unavailable
+
+The reply says that the request cannot be handled for now, and why. Lia does not end the
+leading server's turn and keeps nothing of the message in the history. The rest depends on the
+plain calls made before the failure:
+
+| Plain calls | Reply |
+|---|---|
+| None changed anything | `changed: false`. The reply says that nothing changed. No `servers`, `display` or `notify`. |
+| One changed something | `changed: true`. The reply says that part of the request is done. `servers`: the leading server if any, then the servers called. `display` and `notify`: those of the plain calls. |
 
 ## GET /v1/conversations
 
