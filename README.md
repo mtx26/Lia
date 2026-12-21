@@ -1,14 +1,25 @@
-# maison
+# Lia
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=maison&category=integration)
-[![Open your Home Assistant instance and start setting up Lia.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lia)
+[![Marketplace | HACS: custom repository](https://img.shields.io/badge/Marketplace%20%7C%20HACS-custom%20repository-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=Lia&category=integration)
+[![Release](https://img.shields.io/github/v/release/mtx26/Lia)](https://github.com/mtx26/Lia/releases/latest)
+[![CI](https://github.com/mtx26/Lia/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mtx26/Lia/actions/workflows/ci.yml?query=branch%3Amain)
+[![Home Assistant 2026.2+](https://img.shields.io/badge/Home%20Assistant-2026.2%2B-41BDF5.svg)](https://www.home-assistant.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Lia** is the home's conversational assistant. It talks with Claude (Claude API) for Home
-Assistant's Assist. It uses the home's services, such as [Tempo](https://github.com/mtx26/Tempo)
-(the planner), through their MCP servers. Lia knows none of them: each service brings its own
-instructions, tools and rules.
+**Lia** is a conversational assistant for Home Assistant's Assist, powered by Claude (Claude
+API). It reaches your self-hosted services, such as [Tempo](https://github.com/mtx26/Tempo)
+(the planner), through their MCP servers. Lia knows none of them in advance: each service brings
+its own instructions, tools and rules.
 
-This repository holds:
+## Features
+
+- **Assist conversation agent**: talk to Lia by text or voice, or in Lia's card.
+- **Any MCP service**: add a server to `LIA_SERVERS`; no code change in Lia.
+- **Questions on the phone**: a service's questions arrive as one notification with buttons;
+  one press answers.
+- **Conversations and memory** kept in Lia's own database.
+
+## Repository layout
 
 | Path | Content |
 |---|---|
@@ -16,19 +27,28 @@ This repository holds:
 | [`custom_components/lia/`](custom_components/lia) | The Home Assistant integration: Assist agent, card, notifications. |
 | [`homeassistant/`](homeassistant) | Test project of the integration. |
 
-It holds no secret and no personal value. The home's deployment lives elsewhere.
+The repository holds no secret and no personal value.
+
+## Requirements
+
+- Home Assistant 2026.2 or newer.
+- A Docker host for the Lia server.
+- A [Claude API](https://platform.claude.com/settings/keys) key.
 
 ## Install
 
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=Lia&category=integration)
+[![Open your Home Assistant instance and start setting up Lia.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lia)
+
 1. Run the server image `ghcr.io/mtx26/lia:<version>` (port 8000, a volume on `/data`).
    Pin a released version, never `latest`.
-2. Install the integration with HACS (first button above). Its versions are this repository's
+2. Install the integration with HACS (first button). Its versions are this repository's
    `vX.Y.Z` releases.
 
 ## Configure
 
 1. Give the server its MCP servers and secrets ([settings](docs/configuration.md)).
-2. Add the integration in Home Assistant (second button above). Give Lia's URL and the token
+2. Add the integration in Home Assistant (second button). Give Lia's URL and the token
    `lia_ha_token`.
 3. Choose « Lia » as the conversation agent of the Assist pipeline.
 
@@ -55,3 +75,11 @@ It holds no secret and no personal value. The home's deployment lives elsewhere.
 | [Notification buttons](docs/notification-buttons.md) | Reference |
 | [Import an earlier history](docs/import-history.md) | How-to |
 | [Develop, test and release](docs/development.md) | How-to |
+
+## Support
+
+Report bugs and ask questions in [GitHub issues](https://github.com/mtx26/Lia/issues).
+
+## License
+
+[MIT](LICENSE)

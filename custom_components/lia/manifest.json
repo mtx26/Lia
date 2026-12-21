@@ -11,10 +11,10 @@
     "http",
     "websocket_api"
   ],
-  "documentation": "https://github.com/mtx26/maison",
+  "documentation": "https://github.com/mtx26/Lia",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/mtx26/maison/issues",
+  "issue_tracker": "https://github.com/mtx26/Lia/issues",
   "requirements": [],
   "version": "0.4.0"
 }
