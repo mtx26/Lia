@@ -1,5 +1,5 @@
 """In-process MCP servers for Lia's tests: a fake Tempo that hands its questions over (the
-contract of Tempo 0.24: ``inbox``, ``start_review``, ``answer_question`` in a review, a button
+contract of Tempo 0.25: ``inbox``, ``start_review``, ``answer_question`` in a review, a button
 applied by ``start_turn``) or not (0.22), and plain servers. Lia talks to them with its real MCP
 client, in memory."""
 
@@ -14,8 +14,6 @@ from mcp.server.lowlevel import Server
 from lia.server import ServerSession, ServerUnavailableError, _single
 
 OBJECT = {"type": "object"}
-AUTONOMY = {"Examen"}
-"""What the fake Tempo lets Lia answer alone (Tempo's ``LIA_AUTONOMY``)."""
 
 
 def _result(value: dict[str, Any], meta: dict[str, Any] | None = None) -> types.CallToolResult:
@@ -28,10 +26,10 @@ def _tool(name: str, **meta: bool) -> types.Tool:
 
 
 class FakeTempo:
-    """Records every call it receives; decides as Tempo does: Lia's answer, in a review, applies
-    alone only when it is in ``AUTONOMY`` with proofs, else the notification asks the person. A
-    message that is exactly a choice of the thread's question is applied at once, without a
-    turn."""
+    """Records every call it receives; decides as Tempo 0.25 does: Lia's answer with proofs, in a
+    review, is applied, and its notification offers the other choices to correct it; without an
+    answer the notification asks the person. A message that is exactly a choice of the thread's
+    question is applied at once, without a turn, even once the question is closed."""
 
     def __init__(self, items: list[dict[str, Any]], *, inbox: bool = True) -> None:
         self.items = items
@@ -67,11 +65,12 @@ class FakeTempo:
     def item(self, item_id: str) -> dict[str, Any]:
         return next(item for item in self.items if item["id"] == item_id)
 
-    def note(self, item_id: str, advice: str = "") -> dict[str, Any]:
+    def note(self, item_id: str, advice: str = "", applied: str = "") -> dict[str, Any]:
+        """``applied``: the choice Tempo applied, left out of the buttons (the others correct)."""
         item = self.item(item_id)
         message = item["text"] + (f"\nLia conseille : {advice}" if advice else "")
         # The buttons as a server writes them: Home Assistant gives them their actions.
-        actions = [{"title": c} for c in item["choices"]]
+        actions = [{"title": c} for c in item["choices"] if c != applied]
         reply = {"title": "Répondre", "behavior": "textInput"}
         return {
             "title": "Question",
@@ -90,9 +89,10 @@ class FakeTempo:
             notes = [self.note(review)]
         else:
             choice, proofs = answer
-            if choice in AUTONOMY and proofs:
+            if proofs:  # Lia's proof check already passed: Tempo applies, the person may correct
                 self.applied.append((review, choice))
-            notes = [self.note(review, f"{choice} : « {' / '.join(proofs)} »")]
+            advice = f"{choice} : « {' / '.join(proofs)} »"
+            notes = [self.note(review, advice, applied=choice if proofs else "")]
         return {"reply": "ok", "status": "completed", "notify": notes * self.notes_per_end}
 
     def press(self, text: str, thread: str) -> dict[str, Any] | None:
