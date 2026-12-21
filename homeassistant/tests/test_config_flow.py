@@ -11,7 +11,12 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.lia.const import CONF_LLM_MODEL, CONF_NOTIFY_DEVICES, DOMAIN
+from custom_components.lia.const import (
+    CONF_LISTEN_AGAIN,
+    CONF_LLM_MODEL,
+    CONF_NOTIFY_DEVICES,
+    DOMAIN,
+)
 
 from .conftest import BASE, LLM_STATE, TOKEN, add_phone, calls
 
@@ -85,7 +90,7 @@ async def test_options_choose_the_model(
     )
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert calls(aioclient_mock, "PUT", "/v1/llm")[0][2] == {"model": "claude-sonnet-5-5"}
-    assert init_integration.options == {}
+    assert init_integration.options == {CONF_LISTEN_AGAIN: True}
 
 
 async def test_options_choose_the_phones(
@@ -104,14 +109,19 @@ async def test_options_choose_the_phones(
         result["flow_id"], {CONF_NOTIFY_DEVICES: [first, second]}
     )
     assert done["type"] is FlowResultType.CREATE_ENTRY
-    assert init_integration.options == {CONF_NOTIFY_DEVICES: [first, second]}
+    assert init_integration.options == {
+        CONF_LISTEN_AGAIN: True,
+        CONF_NOTIFY_DEVICES: [first, second],
+    }
     assert calls(aioclient_mock, "PUT", "/v1/llm") == []
     again = await hass.config_entries.options.async_init(init_integration.entry_id)
     assert again["data_schema"] is not None
     (key,) = [k for k in again["data_schema"].schema if k == CONF_NOTIFY_DEVICES]
     assert key.description == {"suggested_value": [first, second]}
-    await hass.config_entries.options.async_configure(again["flow_id"], {CONF_NOTIFY_DEVICES: []})
-    assert init_integration.options == {}
+    await hass.config_entries.options.async_configure(
+        again["flow_id"], {CONF_NOTIFY_DEVICES: [], CONF_LISTEN_AGAIN: False}
+    )
+    assert init_integration.options == {CONF_LISTEN_AGAIN: False}
 
 
 async def test_options_without_claude(

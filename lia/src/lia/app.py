@@ -9,7 +9,8 @@
   The reply is the server's, with ``servers``: the servers of the turn (Home Assistant tells
   their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Claude model in use and the models the API key may use
-  (listed at most once an hour); a choice is probed with a minimal request first.
+  (listed at most once an hour); a choice is probed with a minimal request first. Also the
+  budget of a message, from which Home Assistant sets how long it waits.
 - ``GET /v1/conversations?user_id=``: the person's conversations, the last one used first (Lia's
   card lists them); ``GET /v1/history?user_id=&conversation_id=``: every message of one (the
   person's last one without ``conversation_id``), the card shows them when it opens it.
@@ -45,7 +46,6 @@ from lia import __version__
 from lia.claude import NO_KEY, ClaudeChat, build_client, list_models, probe
 from lia.config import Settings
 from lia.loop import (
-    CONVERSATION_BUDGET_SECONDS,
     ChatModel,
     LLMUnavailableError,
     Reply,
@@ -61,6 +61,7 @@ from lia.server import (
     ServerUnavailableError,
     Tools,
     connect,
+    identity,
     merge,
     shown,
 )
@@ -71,10 +72,6 @@ LIST_TTL_SECONDS = 3600
 PROBE_SECONDS = 20.0
 NAME_LENGTH = 100
 """Longest conversation and user identifiers."""
-INBOX_SECONDS = CONVERSATION_BUDGET_SECONDS
-"""No new review after this in one ``POST /v1/inbox``: its notifications reach Home Assistant
-only with the response, so it must end before Home Assistant gives up. The other questions
-stay in the inbox, for the next call."""
 
 Connect = Callable[[str, str, str, float], AbstractAsyncContextManager[ServerSession]]
 
@@ -130,13 +127,22 @@ def create_app(
     *,
     claude: Any | None = None,
     server: Connect = connect,
-    chat: Callable[[Any, Tools, str], ChatModel] = ClaudeChat,
+    chat: Callable[[Any, Tools, str], ChatModel] | None = None,
 ) -> FastAPI:
     """Lia's app; ``claude`` (a client of its API) defaults to the one of ``settings``, ``chat``
-    builds the model of a message (client, the server's tools, model name)."""
+    builds the model of a message (client, the server's tools, model name), Claude's by
+    default."""
     app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    store = Store(settings.data_dir / "lia.sqlite3")
+    store = Store(
+        settings.data_dir / "lia.sqlite3",
+        history_messages=settings.history_messages,
+        retention_days=settings.retention_days,
+    )
+    if chat is None:
+        chat = partial(ClaudeChat, effort=settings.llm_effort, max_tokens=settings.llm_max_tokens)
+    who = settings.system_prompt or identity(settings.assistant_name)
+    budget = settings.conversation_budget_seconds
     client = claude if claude is not None else build_client(settings)
     locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
     reviewing = asyncio.Lock()  # one review at a time: a question is handed over once
@@ -210,7 +216,7 @@ def create_app(
                 logger.warning("server %s left out: %s already leads the turn", name, leads[0])
                 del sessions[name]
             sessions = {name: (session, own.talking()) for name, (session, own) in sessions.items()}
-            tools = merge({name: tools for name, (_, tools) in sessions.items()}, unreachable)
+            tools = merge({name: tools for name, (_, tools) in sessions.items()}, unreachable, who)
             lead: ServerTurn | None = None
             if leads:
                 session, lead_tools = sessions[leads[0]]
@@ -226,7 +232,8 @@ def create_app(
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope, thread)
             try:
-                reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
+                loop = ToolLoopAssistant(model, first=tools.first, budget_seconds=budget)
+                reply = await loop.reply(turn, history)
             except LLMUnavailableError as exc:
                 if not turn.changed:
                     raise
@@ -248,7 +255,10 @@ def create_app(
         """Each server is read, then each review run, in a connection of its own: a connection
         that fails cancels what runs inside it, and the notifications of the questions already
         handed over must not be lost with it (the servers never serve these again)."""
-        deadline = time.monotonic() + INBOX_SECONDS
+        # No new review after the budget of a message: the notifications reach Home Assistant
+        # only with the response, so it must end before Home Assistant gives up. The other
+        # questions stay in the inbox, for the next call.
+        deadline = time.monotonic() + budget
         listed: dict[str, Tools] = {}
         unreachable: list[str] = []
         waiting: list[tuple[str, dict[str, Any]]] = []
@@ -287,7 +297,7 @@ def create_app(
             for name, tools in listed.items()
             if name == lead or not tools.leads
         }
-        tools = merge(given, unreachable)
+        tools = merge(given, unreachable, who)
         others = {
             name: (OneCallServer(name, partial(_connection, name)), own)
             for name, own in given.items()
@@ -327,7 +337,8 @@ def create_app(
             return await turn.abort(NO_KEY)
         model = chat(client, tools, store.model() or settings.llm_model)
         try:
-            return await ToolLoopAssistant(model, first=tools.first).reply(turn, [])
+            loop = ToolLoopAssistant(model, first=tools.first, budget_seconds=budget)
+            return await loop.reply(turn, [])
         except LLMUnavailableError as exc:
             reason = str(exc)
         except (ServerUnavailableError, KeyReusedError, MCPError, httpx2.HTTPError, OSError):
@@ -353,10 +364,17 @@ def create_app(
     async def state() -> dict[str, Any]:
         default = settings.llm_model
         if client is None:
-            return {"enabled": False, "model": None, "default": default, "models": []}
+            return {
+                "enabled": False,
+                "model": None,
+                "default": default,
+                "models": [],
+                "budget_seconds": budget,
+            }
         current = store.model() or default
         return {
             "enabled": True,
+            "budget_seconds": budget,
             "model": current,
             "default": default,
             "models": sorted({*await models(), current, default}),
@@ -396,7 +414,7 @@ def create_app(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"modèle inconnu de l'API Claude : {name}"
             )
         try:
-            await probe(client, name, PROBE_SECONDS)
+            await probe(client, name, PROBE_SECONDS, settings.llm_effort)
         except Exception as exc:
             code = getattr(exc, "status_code", None)
             raise HTTPException(

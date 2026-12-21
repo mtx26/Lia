@@ -17,9 +17,13 @@ response): the integration of a service listens and acts on its own (refresh aft
 DEFAULT_TIMEOUT_SECONDS: Final = 15
 LLM_PROBE_SECONDS: Final = 40
 """Lia tests the chosen model with one short request before saving it."""
-CONVERSATION_TIMEOUT_SECONDS: Final = 150
-"""Lia stops starting model calls after 90 s; a long last call to a server and the final answer
-still fit: the user hears the real outcome."""
+BUDGET_SECONDS: Final = 90
+"""Lia's budget of a message (``budget_seconds`` of ``GET /v1/llm``) when it does not give it."""
+CONVERSATION_MARGIN_SECONDS: Final = 60
+"""Lia stops starting model calls once its budget is spent; a long last call to a server and the
+final answer still fit in this margin: the user hears the real outcome."""
+CONF_LISTEN_AGAIN: Final = "listen_again"
+"""A voice assistant opens the microphone again after each reply (default: on)."""
 
 CONF_NOTIFY_DEVICES: Final = "notify_devices"
 """The phones of the Companion App (``mobile_app`` devices) that get Lia's notifications. None:
@@ -35,9 +39,10 @@ CONVERSATION_PREFIX: Final = "lia-"
 
 EVENT_INBOX: Final = "lia_inbox"
 """Fired by a service's integration while it has questions for Lia: Lia reviews them."""
-INBOX_TIMEOUT_SECONDS: Final = 300
-"""Lia stops starting reviews after 90 s, but the last one may take its own 90 s and a slow
-server call: the notifications exist only in this response, so waiting less loses them."""
+INBOX_MARGIN_SECONDS: Final = 120
+"""Lia stops starting reviews once its budget is spent, but the last one may take its own budget
+and a slow server call (this margin): the notifications exist only in the response, so waiting
+less loses them."""
 ACTION_EVENT: Final = "mobile_app_notification_action"
 ACTION_PREFIX: Final = "LIA_"
 """A button of a notification in a Lia thread: ``LIA_<nonce>_<index>_<thread>``

@@ -10,9 +10,10 @@ import aiohttp
 from yarl import URL
 
 from .const import (
-    CONVERSATION_TIMEOUT_SECONDS,
+    BUDGET_SECONDS,
+    CONVERSATION_MARGIN_SECONDS,
     DEFAULT_TIMEOUT_SECONDS,
-    INBOX_TIMEOUT_SECONDS,
+    INBOX_MARGIN_SECONDS,
     LLM_PROBE_SECONDS,
 )
 
@@ -56,17 +57,25 @@ class LiaApiClient:
         self._session = session
         self._base_url = normalize_url(base_url)
         self._token = token
+        self.budget_seconds: float = BUDGET_SECONDS
+        """Lia's budget of a message, read with the model: how long to wait for Lia."""
 
     async def llm(self) -> dict[str, Any]:
-        """GET /v1/llm: LLM enabled, model in use, default and selectable models."""
-        return cast(dict[str, Any], await self._request("GET", "/v1/llm"))
+        """GET /v1/llm: LLM enabled, model in use, default and selectable models, budget."""
+        return self._read(await self._request("GET", "/v1/llm"))
 
     async def set_llm_model(self, model: str | None) -> dict[str, Any]:
         """PUT /v1/llm: Lia probes the model before saving it (422 if inaccessible)."""
-        return cast(
-            dict[str, Any],
-            await self._request("PUT", "/v1/llm", json={"model": model}, seconds=LLM_PROBE_SECONDS),
+        put = await self._request(
+            "PUT", "/v1/llm", json={"model": model}, seconds=LLM_PROBE_SECONDS
         )
+        return self._read(put)
+
+    def _read(self, state: Any) -> dict[str, Any]:
+        budget = state.get("budget_seconds") if isinstance(state, dict) else None
+        if isinstance(budget, int | float) and budget > 0:
+            self.budget_seconds = budget
+        return cast(dict[str, Any], state)
 
     async def conversations(self, user_id: str) -> list[dict[str, Any]]:
         """GET /v1/conversations: the person's conversations, the last one used first."""
@@ -100,7 +109,7 @@ class LiaApiClient:
                         "POST",
                         "/v1/conversation",
                         json=payload,
-                        seconds=CONVERSATION_TIMEOUT_SECONDS,
+                        seconds=self.budget_seconds + CONVERSATION_MARGIN_SECONDS,
                         idempotency_key=key,
                     ),
                 )
@@ -112,7 +121,9 @@ class LiaApiClient:
     async def inbox(self) -> Any:
         """POST /v1/inbox: Lia reviews the servers' questions and returns the notifications to
         send. Never retried: once Lia answers, it has handed the questions over."""
-        result = await self._request("POST", "/v1/inbox", seconds=INBOX_TIMEOUT_SECONDS)
+        # The last review starts before the budget is spent and has its own.
+        seconds = 2 * self.budget_seconds + INBOX_MARGIN_SECONDS
+        result = await self._request("POST", "/v1/inbox", seconds=seconds)
         return result.get("notify") if isinstance(result, dict) else None
 
     async def _request(

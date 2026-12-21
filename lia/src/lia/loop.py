@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 CONVERSATION_BUDGET_SECONDS = 90.0
-"""No new model call after this; Home Assistant waits 150 s (one re-plan + the answer still fit).
-60 s ran out on 10/12 (a journey question: six model calls, two of them 15-21 s)."""
+"""Default of ``LIA_CONVERSATION_BUDGET_SECONDS``: no new model call after this. Home Assistant
+waits 60 s more (one re-plan + the answer still fit). 60 s ran out on 10/12 (a journey question:
+six model calls, two of them 15-21 s)."""
 MIN_CALL_SECONDS = 5.0
 MAX_TOOL_RESULT_CHARS = 30_000
 

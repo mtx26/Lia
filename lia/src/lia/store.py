@@ -12,11 +12,11 @@ from pathlib import Path
 from typing import Any
 
 HISTORY_MESSAGES = 40
-"""The last messages of the conversation (each with its answer) given back to the model; the
-user's choice of 08/12 (option A), like a chatbot."""
-CONVERSATION_RETENTION = timedelta(days=30)
-"""Messages older than this are deleted (the user's choice of 08/12); a conversation is gone with
-its last message."""
+"""Default of ``LIA_HISTORY_MESSAGES``: the last messages of the conversation (each with its
+answer) given back to the model, like a chatbot."""
+RETENTION_DAYS = 30
+"""Default of ``LIA_RETENTION_DAYS``: older messages are deleted; a conversation is gone with its
+last message."""
 TITLE_LENGTH = 60
 """A conversation is named after its first message, cut to this length."""
 
@@ -56,8 +56,16 @@ def new_conversation() -> str:
 
 
 class Store:
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        history_messages: int = HISTORY_MESSAGES,
+        retention_days: int = RETENTION_DAYS,
+    ) -> None:
         self._path = path
+        self._history = history_messages
+        self._retention = timedelta(days=retention_days)
         with self._connect() as db:
             db.executescript(SCHEMA)
             self._migrate(db)
@@ -128,13 +136,13 @@ class Store:
         ]
 
     def history(self, scope: str, conversation: str) -> list[dict[str, str]]:
-        """The last ``HISTORY_MESSAGES`` messages of the conversation, each with its answer (the
+        """The last ``history_messages`` messages of the conversation, each with its answer (the
         model's context)."""
         with self._connect() as db:
             rows = db.execute(
                 "SELECT role, content FROM message WHERE scope = ? AND conversation = ? "
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                (scope, conversation, 2 * HISTORY_MESSAGES),
+                (scope, conversation, 2 * self._history),
             ).fetchall()
         turns = [{"role": role, "content": content} for role, content in reversed(rows)]
         while turns and turns[0]["role"] != "user":
@@ -174,7 +182,7 @@ class Store:
         with self._connect() as db:
             db.execute(
                 "DELETE FROM message WHERE created_at < ?",
-                ((now - CONVERSATION_RETENTION).isoformat(),),
+                ((now - self._retention).isoformat(),),
             )
 
     def import_messages(self, scope: str, rows: Iterable[Mapping[str, str]]) -> int:
@@ -182,7 +190,7 @@ class Store:
         last conversation (a new one without any): rows ``role``, ``content``, ``created_at``
         (ISO 8601 with its offset). Messages past the retention, or already there (same time,
         role and text), are skipped. Returns the number added."""
-        oldest = datetime.now(UTC) - CONVERSATION_RETENTION
+        oldest = datetime.now(UTC) - self._retention
         conversation = self.latest(scope) or new_conversation()
         added = 0
         with self._connect() as db:

@@ -26,8 +26,8 @@ in the conversation where it was asked, not in another.
 
 | Rule | Value |
 |---|---|
-| Given back to the model | The last 40 messages of the conversation, each with its answer. |
-| Kept | 30 days. Older messages are deleted at start and with each message. |
+| Given back to the model | The last `LIA_HISTORY_MESSAGES` messages of the conversation (40 by default), each with its answer. |
+| Kept | `LIA_RETENTION_DAYS` (30 days by default). Older messages are deleted at start and with each message. |
 | Questions reviewed without a person | Never stored. |
 | Notifications | Never stored. They exist only in the reply that caused them. |
 

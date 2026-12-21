@@ -64,7 +64,7 @@ marks `readOnlyHint: false`, as Home Assistant does.
 
 | Rule | Value |
 |---|---|
-| Budget | 90 s of wall clock. No new model call once spent: the turn is interrupted. |
+| Budget | `LIA_CONVERSATION_BUDGET_SECONDS` of wall clock (90 s by default). No new model call once spent: the turn is interrupted. |
 | Answer cut or empty | The turn is interrupted. |
 | Messages at once | One per person. |
 

@@ -465,21 +465,28 @@ def shown(
     }
 
 
-IDENTITY = (
-    "Tu es Lia, l'assistant de la maison. Tu aides la personne avec les services ci-dessous, par "
-    "leurs outils ; leurs consignes s'appliquent à ces services. Ne te présente pas à "
-    "chaque réponse. Une question en attente donnée entre crochets avec le message est déjà "
-    "posée à la personne par le service : n'en parle que si le message y répond ou porte dessus."
+def identity(name: str) -> str:
+    """Who the model is by default (``LIA_SYSTEM_PROMPT`` replaces it): the assistant, whatever
+    the services (each describes itself, not the assistant)."""
+    return f"Tu es {name}, l'assistant de la maison. Ne te présente pas à chaque réponse."
+
+
+SERVICES = (
+    "Tu aides la personne avec les services ci-dessous, par leurs outils ; leurs consignes "
+    "s'appliquent à ces services. Une question en attente donnée entre crochets avec le message "
+    "est déjà posée à la personne par le service : n'en parle que si le message y répond ou "
+    "porte dessus."
 )
-"""Who the model is: Lia, whatever the services (each describes itself, not the assistant). A
-service asks its own question, once: the model would ask it again at each message."""
+"""How Lia works with its services, whoever the assistant is. A service asks its own question,
+once: the model would ask it again at each message."""
 
 
-def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
-    """What the model receives: Lia's identity, then from all the servers their instructions
-    (one server: as it is), their tools (a name already served by an earlier server is left
-    out), and the servers that could not be reached for this message."""
-    parts = [IDENTITY] + (
+def merge(tools: dict[str, Tools], unreachable: list[str], who: str) -> Tools:
+    """What the model receives: who the assistant is (``identity``) and how it works with the
+    services, then from all the servers their instructions (one server: as it is), their tools
+    (a name already served by an earlier server is left out), and the servers that could not be
+    reached for this message."""
+    parts = [f"{who}\n\n{SERVICES}"] + (
         [t.instructions for t in tools.values()]
         if len(tools) == 1
         else [f"## {name}\n{t.instructions}" for name, t in tools.items()]

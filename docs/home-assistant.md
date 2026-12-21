@@ -9,7 +9,7 @@ delivers Lia's notifications. HACS installs it from this repository's `vX.Y.Z` r
 |---|---|
 | Configuration | Lia's URL and token (`lia_ha_token`). Checked with `GET /v1/llm`. |
 | Token refused later | Home Assistant asks for it again. |
-| Options | The phones to notify ([below](#notifications)) and the Claude model (`PUT /v1/llm`). |
+| Options | The phones to notify ([below](#notifications)), the Claude model (`PUT /v1/llm`) and listening again (`listen_again`, [below](#agent)). |
 
 No button, service or form changes a service's data. The conversation is the only way.
 
@@ -17,9 +17,9 @@ No button, service or form changes a service's data. The conversation is the onl
 
 | Behaviour | Detail |
 |---|---|
-| Each message | `POST /v1/conversation` with an idempotency key. One retry on a dropped connection, same key. Waits up to 150 s. |
+| Each message | `POST /v1/conversation` with an idempotency key. One retry on a dropped connection, same key. Waits Lia's budget (`budget_seconds` of `GET /v1/llm`, read at start and with the options) plus 60 s: 150 s by default. |
 | Conversation | The card's id (`lia-…`). Assist's dialog sends none, so Lia continues the person's last conversation. |
-| Listening again | After each reply (not after an error), a voice assistant opens the microphone again, without the wake word: Assist alone would do it only after a « ? ». |
+| Listening again | After each reply (not after an error), a voice assistant opens the microphone again, without the wake word: Assist alone would do it only after a « ? ». Option `listen_again`, on by default; off, Assist decides. |
 | After each reply | Fires `lia_reply` with `servers` (the servers of the turn) and `reply` (Lia's response). Each service's integration acts on its own, such as Tempo's, which refreshes its entities. |
 | Notifications of the reply | Sent to the phones chosen, once each. |
 
