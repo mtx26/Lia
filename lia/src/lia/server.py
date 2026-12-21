@@ -4,7 +4,8 @@ Each server serves its instructions and tools. A server may lead the turn: it se
 turn's own tools too (``_meta`` ``lia/protocol``: ``start_turn``, ``end_turn``,
 ``interrupt_turn``, never given to the model), writes the prompt and the reply, and keeps its
 rules over the whole message. The turn is kept here between calls: ``lia/turn`` goes back with
-each call, with ``lia/calls`` (calls in the model's answer); the call that ends the turn receives
+each call, with ``lia/calls`` (calls in the model's answer) and ``lia/answer`` (that answer's
+number in the turn, from 1); the call that ends the turn receives
 ``lia/reply``, the response for Home Assistant. The first server (in ``LIA_SERVERS`` order) with
 these tools leads; another one is left out (its tools need its turn). The tools of the other
 servers are plain calls; a result's ``_meta`` ``lia/changed`` says it changed something, and its
@@ -42,6 +43,7 @@ from mcp.types import CallToolResult, RequestParamsMeta
 from lia.loop import Reply, ToolCall
 
 TURN, CALLS, REPLY, CHANGED = "lia/turn", "lia/calls", "lia/reply", "lia/changed"
+ANSWER = "lia/answer"
 DISPLAY, NOTIFY = "lia/display", "lia/notify"
 PROTOCOL, FIRST, REVIEW, PROOFS = "lia/protocol", "lia/first", "lia/review", "lia/proofs"
 CONFLICT = "idempotency key already used"
@@ -130,10 +132,10 @@ class ServerTurn:
     def ended(self) -> bool:
         return self._reply is not None
 
-    async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+    async def act(self, call: ToolCall, calls: int, answer: int) -> dict[str, Any]:
         if call.name not in self._served:  # never the turn's own tools
             return {"ok": False, "error": f"opération inconnue : {call.name}"}
-        return await self._call(call.name, call.arguments, calls)
+        return await self._call(call.name, call.arguments, calls, answer)
 
     async def finish(self, text: str, said: list[str]) -> Reply:
         # Tempo 0.22 adds its open question to the reply unless ``said`` holds it already;
@@ -143,8 +145,12 @@ class ServerTurn:
     async def abort(self, reason: str) -> Reply:
         return await self._call("interrupt_turn", {"reason": reason})
 
-    async def _call(self, name: str, arguments: dict[str, Any], calls: int = 1) -> dict[str, Any]:
-        meta = cast(RequestParamsMeta, {TURN: self._turn, CALLS: calls})
+    async def _call(
+        self, name: str, arguments: dict[str, Any], calls: int = 1, answer: int = 1
+    ) -> dict[str, Any]:
+        # The server sees only its own calls: ``answer`` tells it that the model already read
+        # elsewhere in the turn (Tempo refuses a decision after the first answer).
+        meta = cast(RequestParamsMeta, {TURN: self._turn, CALLS: calls, ANSWER: answer})
         result = await self._client.call_tool(name, arguments, meta=meta)
         if result.is_error:  # the turn itself was refused (never an outcome of the model)
             detail = _text(result)
@@ -322,17 +328,17 @@ class Message:
     def ended(self) -> bool:
         return self._lead is not None and self._lead.ended()
 
-    async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+    async def act(self, call: ToolCall, calls: int, answer: int) -> dict[str, Any]:
         if call.name in self._proofs:
             if refused := unproven(call.arguments, self._read):
                 return {"ok": False, "error": refused}  # never sent to the server
-            return await self._act(call, calls)  # its result repeats the answer: no proof
-        outcome = await self._act(call, calls)
+            return await self._act(call, calls, answer)  # its result repeats the answer: no proof
+        outcome = await self._act(call, calls, answer)
         if outcome.get("ok") is not False and not self.ended():
             self._read.append(Read(texts(outcome), texts(call.arguments)))
         return outcome
 
-    async def _act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+    async def _act(self, call: ToolCall, calls: int, answer: int) -> dict[str, Any]:
         session = self._plain.get(call.name)
         if session is not None:
             if session.name not in self.servers:
@@ -344,7 +350,7 @@ class Message:
                 self._notify += plain.notify
             return plain.result
         if self._lead is not None:
-            outcome = await self._lead.act(call, calls)
+            outcome = await self._lead.act(call, calls, answer)
             return self.shown(outcome) if self.ended() else outcome  # the turn's reply
         return {"ok": False, "error": f"opération inconnue : {call.name}"}
 

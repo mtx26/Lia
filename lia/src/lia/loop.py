@@ -66,8 +66,9 @@ class TurnPort(Protocol):
 
     def prompt(self) -> str: ...
 
-    async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
-        """The outcome the model reads, or the reply that ends the turn (then ``ended``)."""
+    async def act(self, call: ToolCall, calls: int, answer: int) -> dict[str, Any]:
+        """The outcome the model reads, or the reply that ends the turn (then ``ended``).
+        ``answer`` is the number of the model's answer in the turn, from 1."""
         ...
 
     def ended(self) -> bool: ...
@@ -110,6 +111,7 @@ class ToolLoopAssistant:
     async def reply(self, turn: TurnPort, history: list[dict[str, str]]) -> Reply:
         conversation = self._model.open(history, turn.prompt())
         deadline = self._clock() + self._budget
+        answers = 0
         while True:
             remaining = deadline - self._clock()
             if remaining < MIN_CALL_SECONDS:
@@ -124,10 +126,11 @@ class ToolLoopAssistant:
                     return await turn.abort("le modèle n'a pas formulé de réponse")
                 said = [message["content"] for message in history]
                 return await turn.finish(answer.text.strip(), said)
+            answers += 1
             results = []
             # The user's decisions first, before the changes this step prepares.
             for call in sorted(answer.calls, key=lambda call: call.name not in self._first):
-                outcome = await turn.act(call, len(answer.calls))
+                outcome = await turn.act(call, len(answer.calls), answers)
                 if turn.ended():
                     return outcome
                 results.append((call, outcome))
