@@ -112,6 +112,8 @@ class LiaConversationEntity(conversation.ConversationEntity):
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)
         )
         answer = conversation.async_get_result_from_chat_log(user_input, chat_log)
+        # Assist reopens the microphone only after a « ? »; the person wants to go on anyway.
+        answer.continue_conversation = True
         if result.get("display"):  # the blocks the services show, for Lia's card
             answer.response.async_set_speech(
                 summary, extra_data={"display": list(result["display"])}

@@ -19,6 +19,7 @@ No button, service or form changes a service's data. The conversation is the onl
 |---|---|
 | Each message | `POST /v1/conversation` with an idempotency key. One retry on a dropped connection, same key. Waits up to 150 s. |
 | Conversation | The card's id (`lia-…`). Assist's dialog sends none, so Lia continues the person's last conversation. |
+| Listening again | After each reply (not after an error), a voice assistant opens the microphone again, without the wake word: Assist alone would do it only after a « ? ». |
 | After each reply | Fires `lia_reply` with `servers` (the servers of the turn) and `reply` (Lia's response). Each service's integration acts on its own, such as Tempo's, which refreshes its entities. |
 | Notifications of the reply | Sent through `script.notifier`, once each. |
 

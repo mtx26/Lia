@@ -110,6 +110,29 @@ async def test_a_dropped_connection_is_retried_once_with_the_same_key(
     assert first["json"] == retry["json"]
 
 
+async def test_after_each_reply_the_voice_assistant_listens_again(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Spoken to, the person can go on without the wake word, even when the reply asks nothing
+    (Assist reopens the microphone only after a reply ending in « ? »)."""
+    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Dis-moi quoi.", "changed": False})
+    result = await conversation.async_converse(
+        hass, "message", None, Context(), language="fr", agent_id=AGENT
+    )
+    assert result.continue_conversation
+
+
+async def test_after_an_error_the_voice_assistant_stops_listening(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Lia unavailable: listening again would only fail again."""
+    aioclient_mock.post(f"{BASE}/v1/conversation", status=503)
+    result = await conversation.async_converse(
+        hass, "message", None, Context(), language="fr", agent_id=AGENT
+    )
+    assert not result.continue_conversation
+
+
 async def test_not_understood(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
