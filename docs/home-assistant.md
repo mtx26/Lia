@@ -9,7 +9,7 @@ delivers Lia's notifications. HACS installs it from this repository's `vX.Y.Z` r
 |---|---|
 | Configuration | Lia's URL and token (`lia_ha_token`). Checked with `GET /v1/llm`. |
 | Token refused later | Home Assistant asks for it again. |
-| Options | The Claude model (`PUT /v1/llm`). |
+| Options | The phones to notify ([below](#notifications)) and the Claude model (`PUT /v1/llm`). |
 
 No button, service or form changes a service's data. The conversation is the only way.
 
@@ -21,19 +21,45 @@ No button, service or form changes a service's data. The conversation is the onl
 | Conversation | The card's id (`lia-…`). Assist's dialog sends none, so Lia continues the person's last conversation. |
 | Listening again | After each reply (not after an error), a voice assistant opens the microphone again, without the wake word: Assist alone would do it only after a « ? ». |
 | After each reply | Fires `lia_reply` with `servers` (the servers of the turn) and `reply` (Lia's response). Each service's integration acts on its own, such as Tempo's, which refreshes its entities. |
-| Notifications of the reply | Sent through `script.notifier`, once each. |
+| Notifications of the reply | Sent to the phones chosen, once each. |
 
 ## Notifications
 
-Every notification goes through `script.notifier`, the home's single gateway. The gateway
-applies the night silence, the iOS interruption level and the grouping by `sujet`. It never
-removes duplicates.
+The options choose one or more phones of the Companion App (`notify_devices`: `mobile_app`
+devices). Each gets every notification from its service `notify.mobile_app_<name>`. With no
+phone, nothing is sent, not even to `notify.notify`, which reaches every phone: each notification
+is logged, and the questions are not reviewed, so they wait in their servers.
+
+Lia applies no rule of a home, such as quiet nights. A home that has some can register a relay
+as a phone of the Companion App, which applies them and forwards: it is chosen like a phone.
+
+Each entry the servers write (`{"message", "sujet", "title", "urgence", "data"}`,
+[api.md](api.md)) is sent in the Companion App's format:
+
+| Sent | Value |
+|---|---|
+| `title`, `message` | The entry's. |
+| `data` | The entry's `data` (`url`, `actions`…), with the three keys below. |
+| `data.group` | The entry's `data.group`, else `sujet`. |
+| `data.tag` | The entry's `data.tag`, else `sujet`: a notification replaces the previous one of its subject. |
+| `data.push.interruption-level` | From `urgence`, replacing any level in `data.push`. |
+
+A server clears a notification with the Companion App's own message: `message`
+`clear_notification` and the notification's `data.tag`.
+
+| `urgence` | `interruption-level` | On an iPhone |
+|---|---|---|
+| `info` | `passive` | No sound, no lit screen. |
+| `important`, missing or unknown | `active` | The usual sound. |
+| `urgent` | `time-sensitive` | Sound, also through a Focus that allows it. |
 
 | Case | What happens |
 |---|---|
 | Entry without `message` or `sujet` | Skipped and logged. |
-| Gateway missing or failing | Logged. The reply is still spoken. |
+| A phone's service missing, failing or refusing the format | Logged. The other phones still get it. The reply is still spoken. |
 | `data.tag` is a Lia thread (`lia-…`) | Its buttons become `LIA_` actions ([notification-buttons.md](notification-buttons.md)). |
+
+Nothing removes duplicates: each subject must have one sender.
 
 ## Events
 

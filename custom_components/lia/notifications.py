@@ -1,4 +1,12 @@
-"""Lia's notifications, sent through the home's gateway, and the buttons of a Lia thread.
+"""Lia's notifications, sent to the phones chosen, and the buttons of a Lia thread.
+
+The servers write each notification as ``{"message", "sujet", "title", "urgence", "data"}``
+(``docs/api.md``). Each phone chosen in the options (a ``mobile_app`` device) gets it from its
+service ``notify.mobile_app_<name>``, in the Companion App's format: ``title``, ``message`` and
+``data``, where ``group`` and ``tag`` default to the subject (a notification replaces the
+previous one of its subject) and ``push.interruption-level`` comes from the message's urgency
+(``LEVELS``). No phone chosen: nothing is sent. Lia applies no rule of a home (quiet nights, for
+example): a phone that relays to others may.
 
 A notification whose ``data.tag`` names a Lia thread (``lia-…``, such as ``lia-tempo-<id>``)
 may carry buttons in ``data.actions``: ``{"title": …}`` for a fixed answer, or ``{"title": …,
@@ -17,19 +25,23 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
+from homeassistant.util import slugify
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     ACTION_PREFIX,
+    CONF_NOTIFY_DEVICES,
     CONVERSATION_PREFIX,
     DOMAIN,
     EVENT_REPLY,
+    LEVELS,
     LOGGER,
-    NOTIFY_SCRIPT,
-    URGENCES,
 )
 
 BUTTONS: HassKey[Buttons] = HassKey(f"{DOMAIN}_buttons")
@@ -114,9 +126,39 @@ class Buttons:
         await self._store.async_save(self._notes)
 
 
-async def notify(hass: HomeAssistant, notes: Any, context: Context) -> set[str]:
-    """Send Lia's notifications through the gateway; a malformed one is skipped (logged).
+def _app_format(note: dict[str, Any]) -> dict[str, Any]:
+    """A notification as Lia keeps it, in the Companion App's format."""
+    data = note.get("data", {})
+    push = data.get("push") if isinstance(data.get("push"), dict) else {}
+    level = LEVELS[note.get("urgence", "important")]  # notify() keeps only a known urgency
+    sent: dict[str, Any] = {
+        "message": note["message"],
+        "data": data
+        | {
+            "group": data.get("group", note["sujet"]),
+            "tag": data.get("tag", note["sujet"]),
+            "push": push | {"interruption-level": level},
+        },
+    }
+    if "title" in note:
+        sent["title"] = note["title"]
+    return sent
+
+
+def phones(hass: HomeAssistant, entry: ConfigEntry[Any]) -> list[str]:
+    """The notify services of the phones chosen, named as the Companion App names them
+    (``mobile_app_<device name>``); a phone removed since is left out."""
+    registry = dr.async_get(hass)
+    devices = [registry.async_get(device) for device in entry.options.get(CONF_NOTIFY_DEVICES, [])]
+    return [slugify(f"mobile_app_{device.name}") for device in devices if device and device.name]
+
+
+async def notify(
+    hass: HomeAssistant, entry: ConfigEntry[Any], notes: Any, context: Context
+) -> set[str]:
+    """Send Lia's notifications to each phone chosen; a malformed one is skipped (logged).
     Returns the Lia threads notified."""
+    services = phones(hass, entry)
     delivered: set[str] = set()
     for note in notes if isinstance(notes, list) else []:
         if not (
@@ -131,18 +173,24 @@ async def notify(hass: HomeAssistant, notes: Any, context: Context) -> set[str]:
         fields: dict[str, Any] = {"message": note["message"], "sujet": note["sujet"]}
         if isinstance(note.get("title"), str):
             fields["title"] = note["title"]
-        if note.get("urgence") in URGENCES:
+        if note.get("urgence") in LEVELS:
             fields["urgence"] = note["urgence"]
         wired = None
         if isinstance(note.get("data"), dict):
             wired = wire(note["data"])
             fields["data"] = note["data"] if wired is None else wired[1]
-        try:
-            await hass.services.async_call(*NOTIFY_SCRIPT, fields, context=context)
-        except HomeAssistantError as err:  # the gateway is missing or failed: never the reply
-            LOGGER.warning("Lia notification not delivered: %s", err)
+        if not services:
+            LOGGER.warning("Lia notification not sent: no phone chosen in Lia's options")
             continue
-        if wired is not None:
+        payload, sent = _app_format(fields), False
+        for service in services:
+            try:
+                await hass.services.async_call("notify", service, payload, context=context)
+                sent = True
+            # The phone's service is missing, failed or refuses the format: never the reply.
+            except (HomeAssistantError, vol.Invalid) as err:
+                LOGGER.warning("Lia notification not delivered by notify.%s: %s", service, err)
+        if sent and wired is not None:
             thread, _ = wired
             delivered.add(thread)
             if (kept := hass.data.get(BUTTONS)) is not None:
@@ -150,11 +198,13 @@ async def notify(hass: HomeAssistant, notes: Any, context: Context) -> set[str]:
     return delivered
 
 
-async def deliver(hass: HomeAssistant, result: dict[str, Any], context: Context) -> set[str]:
+async def deliver(
+    hass: HomeAssistant, entry: ConfigEntry[Any], result: dict[str, Any], context: Context
+) -> set[str]:
     """Tell the services' integrations about a reply (``lia_reply``), then send its
     notifications. Returns the Lia threads notified."""
     if result.get("servers"):
         hass.bus.async_fire(
             EVENT_REPLY, {"servers": list(result["servers"]), "reply": result}, context=context
         )
-    return await notify(hass, result.get("notify"), context)
+    return await notify(hass, entry, result.get("notify"), context)

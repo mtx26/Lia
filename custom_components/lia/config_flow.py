@@ -1,4 +1,5 @@
-"""Config, reauth and options flows for Lia (URL, token; the Claude model in the options)."""
+"""Config, reauth and options flows for Lia (URL, token; the phones to notify and the Claude
+model in the options)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    DeviceSelector,
+    DeviceSelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -27,7 +30,7 @@ from .api import (
     LiaError,
     normalize_url,
 )
-from .const import CONF_LLM_MODEL, DOMAIN, LOGGER
+from .const import CONF_LLM_MODEL, CONF_NOTIFY_DEVICES, DOMAIN, LOGGER
 
 USER_SCHEMA = vol.Schema(
     {
@@ -122,11 +125,16 @@ class LiaConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
+PHONES_SELECTOR = DeviceSelector(DeviceSelectorConfig(integration="mobile_app", multiple=True))
+"""The phones of the Companion App; a relay that registers as one is listed too."""
+
+
 class LiaOptionsFlow(OptionsFlow):
-    """The Claude model, held by Lia (``GET``/``PUT /v1/llm``), not stored in the entry."""
+    """The phones to notify, stored in the entry; the Claude model, held by Lia (``GET``/``PUT
+    /v1/llm``)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the model among those Lia's API key may use."""
+        """Choose the phones, and the model among those Lia's API key may use."""
         entry = self.config_entry
         # An entry that did not load (Lia unreachable, token refused) has no client yet.
         client: LiaApiClient = getattr(entry, "runtime_data", None) or client_for(
@@ -148,16 +156,23 @@ class LiaOptionsFlow(OptionsFlow):
             if model and model != state.get("model"):
                 errors = await _choose(client, model)
             if not errors:
-                return self.async_create_entry(data={})
+                devices = user_input.get(CONF_NOTIFY_DEVICES)
+                return self.async_create_entry(
+                    data={CONF_NOTIFY_DEVICES: devices} if devices else {}
+                )
         selector = SelectSelector(
             SelectSelectorConfig(options=list(state["models"]), mode=SelectSelectorMode.DROPDOWN)
         )
-        schema = vol.Schema({vol.Optional(CONF_LLM_MODEL): selector})
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_NOTIFY_DEVICES): PHONES_SELECTOR,
+                vol.Optional(CONF_LLM_MODEL): selector,
+            }
+        )
+        current = {**entry.options, CONF_LLM_MODEL: state.get("model")}
         return self.async_show_form(
             step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or {CONF_LLM_MODEL: state.get("model")}
-            ),
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or current),
             errors=errors,
         )
 

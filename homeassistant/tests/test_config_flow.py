@@ -11,9 +11,9 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.lia.const import CONF_LLM_MODEL, DOMAIN
+from custom_components.lia.const import CONF_LLM_MODEL, CONF_NOTIFY_DEVICES, DOMAIN
 
-from .conftest import BASE, LLM_STATE, TOKEN, calls
+from .conftest import BASE, LLM_STATE, TOKEN, add_phone, calls
 
 USER = {CONF_URL: f"{BASE}/", CONF_API_TOKEN: TOKEN, CONF_VERIFY_SSL: True}
 
@@ -76,6 +76,7 @@ async def test_a_rejected_token_starts_reauth(
 async def test_options_choose_the_model(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
+    """The model alone: no phone stored."""
     aioclient_mock.put(f"{BASE}/v1/llm", json={**LLM_STATE, "model": "claude-sonnet-5-5"})
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
     assert result["step_id"] == "init"
@@ -84,17 +85,33 @@ async def test_options_choose_the_model(
     )
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert calls(aioclient_mock, "PUT", "/v1/llm")[0][2] == {"model": "claude-sonnet-5-5"}
+    assert init_integration.options == {}
 
 
-async def test_options_report_a_refused_model(
+async def test_options_choose_the_phones(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    aioclient_mock.put(f"{BASE}/v1/llm", status=422, json={"detail": "modèle inaccessible"})
+    """One or more phones of the Companion App (``mobile_app`` devices); the form shows them
+    chosen. None chosen: nothing stored, nothing sent."""
+    (first, _), (second, _) = add_phone(hass, "A"), add_phone(hass, "B")
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
-    refused = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_LLM_MODEL: "claude-sonnet-5-5"}
+    assert result["data_schema"] is not None
+    (key,) = [k for k in result["data_schema"].schema if k == CONF_NOTIFY_DEVICES]
+    assert key.description is None
+    config = result["data_schema"].schema[key].config
+    assert (config["integration"], config["multiple"]) == ("mobile_app", True)
+    done = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_NOTIFY_DEVICES: [first, second]}
     )
-    assert refused["errors"] == {CONF_LLM_MODEL: "model_unavailable"}
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert init_integration.options == {CONF_NOTIFY_DEVICES: [first, second]}
+    assert calls(aioclient_mock, "PUT", "/v1/llm") == []
+    again = await hass.config_entries.options.async_init(init_integration.entry_id)
+    assert again["data_schema"] is not None
+    (key,) = [k for k in again["data_schema"].schema if k == CONF_NOTIFY_DEVICES]
+    assert key.description == {"suggested_value": [first, second]}
+    await hass.config_entries.options.async_configure(again["flow_id"], {CONF_NOTIFY_DEVICES: []})
+    assert init_integration.options == {}
 
 
 async def test_options_without_claude(

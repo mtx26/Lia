@@ -38,11 +38,13 @@
     "step": {
       "init": {
         "title": "Lia",
-        "description": "Modèle Claude utilisé par Lia. Lia teste le modèle avant de l'utiliser.",
+        "description": "Les téléphones qui reçoivent les notifications de Lia, et le modèle Claude utilisé. Lia teste le modèle avant de l'utiliser.",
         "data": {
+          "notify_devices": "Téléphones à notifier",
           "llm_model": "Modèle d'IA"
         },
         "data_description": {
+          "notify_devices": "Téléphones de l'app mobile Home Assistant. Chacun reçoit les notifications de Lia au format de l'app. Aucun : Lia n'envoie aucune notification et les questions des services attendent.",
           "llm_model": "Modèles Claude accessibles avec la clé API de Lia."
         }
       }

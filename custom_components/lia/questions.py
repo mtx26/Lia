@@ -2,7 +2,8 @@
 
 * ``Inbox``: on ``lia_inbox`` (fired by a service's integration while it has questions) and
   once Home Assistant has started, Lia reviews the questions (``POST /v1/inbox``) and the
-  notifications it returns are sent through the gateway.
+  notifications it returns are sent to the phones chosen. With no phone, no review: a question
+  is handed over only once, so it waits in its server.
 * ``Presses``: a button of a notification in a Lia thread (``notifications.py``) is said to
   Lia in that thread, in the name of the person who pressed it. Lia's reply replaces the
   notification (same tag): the one the server writes for the thread, else Lia's spoken reply.
@@ -19,7 +20,7 @@ from homeassistant.core import Context, Event, HomeAssistant, callback
 
 from .api import LiaApiClient, LiaError
 from .const import LLM_UNAVAILABLE, LOGGER, UNAVAILABLE
-from .notifications import Buttons, deliver, notify, parse_action, said
+from .notifications import Buttons, deliver, notify, parse_action, phones, said
 
 REPLY_BUTTON = {"title": "Répondre", "behavior": "textInput"}
 """Lia's reply keeps the thread open: the person can answer it from the phone."""
@@ -71,12 +72,15 @@ class Inbox:
             self._running = False
 
     async def _review(self) -> None:
+        if not phones(self._hass, self._entry):
+            LOGGER.info("Questions not reviewed: no phone chosen in Lia's options")
+            return
         try:
             notes = await self._client.inbox()
         except LiaError as err:  # the questions stay in the servers' inboxes
             LOGGER.warning("Lia could not review the questions: %s", err)
             return
-        await notify(self._hass, notes, Context())
+        await notify(self._hass, self._entry, notes, Context())
 
 
 class Presses:
@@ -124,12 +128,12 @@ class Presses:
                 result = await self._client.conversation(text, thread, user_id=user)
             except LiaError as err:
                 LOGGER.warning("Lia did not answer a button: %s", err)
-                await notify(self._hass, [again], context)
+                await notify(self._hass, self._entry, [again], context)
                 return
-            if thread in await deliver(self._hass, result, context):
+            if thread in await deliver(self._hass, self._entry, result, context):
                 return
             if result.get("error") == LLM_UNAVAILABLE:
-                await notify(self._hass, [again], context)
+                await notify(self._hass, self._entry, [again], context)
                 return
             reply = {  # the person sees what their press did, once
                 "title": "Lia",
@@ -138,6 +142,6 @@ class Presses:
                 "urgence": "info",
                 "data": {"tag": thread, "actions": answers(result)},
             }
-            await notify(self._hass, [reply], context)
+            await notify(self._hass, self._entry, [reply], context)
         finally:
             self._answering.discard(thread)

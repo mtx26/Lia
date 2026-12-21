@@ -14,8 +14,8 @@ servers are plain calls; a result's ``_meta`` ``lia/changed`` says it changed so
 Assistant integration defines, else by ``text``. Tools marked ``lia/first`` run before the
 others of an answer. A result's ``_meta`` ``lia/notify`` (as the leading server's reply
 ``notify``) lists notifications to send: ``{"message", "sujet", "title", "urgence", "data"}``,
-delivered by Lia's Home Assistant integration through ``script.notifier``, the home's single
-notification gateway. The server decides what to notify (a reminder the person confirmed, for
+delivered by Lia's Home Assistant integration to the phones of its options. The
+server decides what to notify (a reminder the person confirmed, for
 example); a notification lives only in the reply of the turn that caused it, so it is never sent
 twice: a replayed reply is only read when the first one never reached Home Assistant.
 

@@ -38,11 +38,13 @@
     "step": {
       "init": {
         "title": "Lia",
-        "description": "Claude model used by Lia. Lia tests the model before using it.",
+        "description": "The phones that get Lia's notifications, and the Claude model it uses. Lia tests the model before using it.",
         "data": {
+          "notify_devices": "Phones to notify",
           "llm_model": "AI model"
         },
         "data_description": {
+          "notify_devices": "Phones of the Home Assistant Companion App. Each gets Lia's notifications in the app's format. None: Lia sends no notification, and the services' questions wait.",
           "llm_model": "Claude models Lia's API key may use."
         }
       }

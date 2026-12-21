@@ -34,7 +34,7 @@ The reply is the leading server's, or Lia's when no server leads. Lia adds:
 | `status` | `completed` or `interrupted`. |
 | `servers` | The servers of the turn, the leading one first. Home Assistant tells their integrations. |
 | `display` | Blocks to show beside the text: `{"element", "title", "text", "data", "actions", "server"}`. |
-| `notify` | Notifications to send: `{"message", "sujet", "title", "urgence", "data"}`. `urgence` is `info`, `important` or `urgent`. |
+| `notify` | Notifications to send: `{"message", "sujet", "title", "urgence", "data"}`. `urgence` is `info`, `important` or `urgent`. Home Assistant sends them in the Companion App's format ([home-assistant.md](home-assistant.md#notifications)). |
 
 A notification exists only in the reply of the turn that caused it, never in the history. So
 it is sent once.

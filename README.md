@@ -37,7 +37,8 @@ It holds no secret and no personal value. The home's deployment lives elsewhere.
 - Talk to Lia in Assist, by voice, or in Lia's card (`type: custom:lia-card`).
 - A service's questions reach the phone as one notification with buttons. One press answers
   ([how questions work](docs/questions.md)).
-- The integration's options choose the Claude model.
+- The integration's options choose the phones that get Lia's notifications (none: nothing is
+  sent) and the Claude model.
 
 ## Documentation
 
