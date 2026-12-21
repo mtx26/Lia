@@ -10,17 +10,19 @@ happens:
 | Outcome | What the person gets |
 |---|---|
 | The question is no longer relevant | Nothing. |
-| The service lets Lia answer alone, and Lia has proof | A silent notification with the proof and a button to correct it. |
+| Lia has proof of an answer | The service applies it. One notification with the proof and the other choices, to correct it. |
 | Anything else | One notification: the question, Lia's advice if it has proof, and buttons. |
 
 The service may reply at once when there is nothing to advise, such as a question without
-choices. Its notification is then sent without a review.
+choices (a place, a conflict, a duration, a problem of the plan). Its notification is then sent
+without a review. A button applies its choice as long as the service allows it, even once the
+question is closed.
 
 ## Who does what
 
 | Part | Role |
 |---|---|
-| The service (Tempo) | Owns its questions, their choices and what Lia may answer alone. Decides. Writes every text of the notification. |
+| The service (Tempo) | Owns its questions and their choices. Decides what an answer does. Writes every text of the notification. |
 | Lia | Reviews each question with the model and read-only tools. Gives advice: a choice and proofs. Knows no question type and keeps no rule. |
 | Lia's Home Assistant integration | Asks Lia to review, sends the notifications, turns a button press into a message to Lia. |
 | The phones | Chosen in the integration's options. Without one, no question is reviewed. Nothing removes duplicates. |
@@ -80,7 +82,7 @@ while it was stopped fired no event.
 | One question, one notification | Nothing removes duplicates, so none may be sent. The service hands a question over once, and only Lia sends it. | [One call at a time](notification-buttons.md#when-lia-reviews-the-questions) |
 | A review changes nothing | Nobody is there to agree, and the model reads imported text that may try to give it orders. | [Tools of a review turn](inbox.md#tools-of-a-review-turn) |
 | No advice without evidence | The person, or the service, decides on it. Lia writes nothing else: the text is the service's. | [Proof check](inbox.md#proof-check) |
-| The service decides | It alone knows what an answer does. Tempo keeps what Lia may answer alone in `LIA_AUTONOMY`. | [Server protocol](inbox.md#server-protocol) |
+| The service decides | It alone knows what an answer does. Tempo (from 0.25) applies every proven answer, and its notification lets the person correct it. | [Server protocol](inbox.md#server-protocol) |
 | A failure delays a question, or sends it without advice | Each question still needs its answer, and a question handed over is not handed over again. | [Failures](inbox.md#failures) |
 | A press says only what the button shows | It is the person's decision. The service applies it without the model, so imported text cannot change it, and it works while Claude is down. | [A press](notification-buttons.md#a-press) |
 

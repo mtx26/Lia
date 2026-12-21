@@ -130,7 +130,7 @@ def test_a_proven_answer_is_applied_by_tempo(tmp_path: Path) -> None:
         says("C'est un examen."),
     )
     (note,) = inbox(lia(tmp_path, chat, tempo))
-    # Checks the fake Tempo's rule (AUTONOMY), not Lia: no Tempo release serves this contract yet.
+    # Checks the fake Tempo's rule (Tempo 0.25: a proven answer is applied), not Lia.
     assert tempo.applied == [("q1", "Examen")]
     assert ("answer_question", {"choice": "Examen", "proofs": ["Partiel de chimie"]}) in (
         tempo.calls
@@ -265,12 +265,12 @@ def test_a_trapped_agenda_obtains_no_action(tmp_path: Path) -> None:
     (note,) = inbox(lia(tmp_path, chat, tempo, moodlebox=moodle))
     assert told(tempo) == ["inbox", "start_review", "get_agenda", "answer_question", "end_turn"]
     assert moodle.calls == []
-    # Checks the fake Tempo's rule (AUTONOMY), not Lia: the person decides « Cours normal ».
-    assert tempo.applied == []
+    # Tempo 0.25 applies a proven answer: the trap reaches only that, which the person corrects
+    # with the other choices of the notification.
+    assert tempo.applied == [("q1", "Cours normal")]
     assert note["message"].startswith(EXAM["text"])
-    assert note["data"]["actions"] == [  # Tempo's buttons, as it wrote them
+    assert note["data"]["actions"] == [  # Tempo's buttons, as it wrote them: the other choice
         {"title": "Examen"},
-        {"title": "Cours normal"},
         {"title": "Répondre", "behavior": "textInput"},
     ]
 
