@@ -48,6 +48,6 @@ exposed script. Its tools never change Home Assistant's configuration: those bel
 |---|---|
 | Server | `"homeassistant": "http://<home assistant>:8123/api/mcp/assist"`. This path serves the write tools even when the integration's « Read only » option is on: that option applies to `/api/mcp` only. |
 | Token | `lia_homeassistant_token`: a long-lived token of a Home Assistant user of its own, not an administrator. Check it before deploying: with a login attempts threshold, Home Assistant bans an address after a few refused tokens. |
-| What Lia may command | The entities exposed to Assist (Settings → Voice assistants → Expose). Expose no camera, person or administration entity. |
+| What Lia may command | The entities exposed to Assist (Settings → Voice assistants → Expose). Expose no camera, person or administration entity, and no lock, cover, alarm panel, valve or siren: a text the model reads (an agenda entry, an e-mail) could ask for them. Turn off « Expose new entities ». |
 
 Keep these tools out of `LIA_REVIEW_TOOLS`: a review has no person who asked for them.
