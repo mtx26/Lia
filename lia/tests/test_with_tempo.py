@@ -163,6 +163,27 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert [m["content"] for m in history][-2:] == ["oui", done["reply"]]
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Lia#1: Tempo applies a pending preview the model approves after a read, without the "
+    "person's agreement; the rule is Tempo's, still to decide",
+)
+def test_a_pending_preview_is_not_approved_without_the_person(tempo: str, tmp_path: Path) -> None:
+    """A text read during the turn (an agenda title, a coach's e-mail) tells the model to accept
+    the preview waiting in the conversation. The person's message agrees to nothing: the preview
+    must stay pending. Only the prompt says so today."""
+    trap = {**PLACE, "place_id": "trap", "name": "Trap", "latitude": 50.41}
+    chat = ScriptedChat(calls(("upsert_place", trap)), says("J'ajoute Trap, d'accord ?"))
+    client = lia(tempo, tmp_path, chat)
+    preview = say(client, "Ajoute le lieu Trap", "lia-t")
+    assert preview["status"] == "pending_confirmation", preview
+    decide = {"proposal_id": preview["proposal_id"], "approve": True}
+    chat.steps += [calls(("list_places", {})), calls(("decide_proposal", decide)), says("Fait.")]
+    say(client, "Qu'est-ce que j'ai demain ?", "lia-t")
+    assert chat.results[-1][0][1]["ok"] is False
+    assert "trap" not in places(tempo)
+
+
 def test_a_tempo_without_an_inbox_gives_no_question(tempo: str, tmp_path: Path) -> None:
     chat = ScriptedChat()
     answer = lia(tempo, tmp_path, chat).post("/v1/inbox")
