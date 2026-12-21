@@ -8,7 +8,8 @@ import pytest
 import voluptuous as vol
 from aiohttp import ServerDisconnectedError
 from homeassistant.components import conversation
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.common import (
@@ -18,9 +19,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.lia.const import CONF_NOTIFY_SERVICE
-
-from .conftest import BASE, calls
+from .conftest import BASE, add_phone, calls, choose_phones
 
 AGENT = "conversation.lia_assistant"
 
@@ -212,14 +211,13 @@ async def test_the_person_speaking_is_sent(
     assert sent[2] == {"text": "message", "user_id": "u2"}
 
 
-async def test_the_notifications_go_to_notify_notify_once_in_the_app_format(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+async def test_the_notifications_go_to_the_phone_once_in_the_app_format(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, phone: list[ServiceCall]
 ) -> None:
-    """No service chosen: ``notify.notify``, once each, in the Companion App's format. The
-    subject is the ``group`` and the ``tag`` unless the server gives them (as the home's former
-    gateway did: a ``tag`` keeps replacing the previous notification of its subject); the rest of
-    ``data`` goes as it is; a malformed entry is skipped."""
-    sent = async_mock_service(hass, "notify", "notify")
+    """Sent once each to the chosen phone (``notify.mobile_app_<name>``), in the Companion App's
+    format. The subject is the ``group`` and the ``tag`` unless the server gives them (a
+    notification replaces the previous one of its subject); the rest of ``data`` goes as it is;
+    a malformed entry is skipped."""
     note = {"title": "Rappel", "message": "Pars à 7 h 40", "sujet": "routine", "urgence": "info"}
     live = {
         "message": "Séance déplacée",
@@ -242,7 +240,7 @@ async def test_the_notifications_go_to_notify_notify_once_in_the_app_format(
     await _converse(hass, "Rappelle-moi de partir")
     await hass.async_block_till_done()
     routine = {"group": "routine", "tag": "routine", "push": {"interruption-level": "passive"}}
-    assert [call.data for call in sent] == [
+    assert [call.data for call in phone] == [
         {"title": "Rappel", "message": "Pars à 7 h 40", "data": routine},
         {"title": "Rappel", "message": "Pars à 7 h 40", "data": routine},
         {
@@ -266,46 +264,69 @@ async def test_the_notifications_go_to_notify_notify_once_in_the_app_format(
 async def test_the_urgency_becomes_the_interruption_level(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
-    init_integration: MockConfigEntry,
+    phone: list[ServiceCall],
     urgence: str | None,
     level: str,
 ) -> None:
-    """The daytime levels of the home's former gateway; none or an unknown one is
-    ``important``, its default. Night is the chosen notify service's business, never Lia's."""
-    sent = async_mock_service(hass, "notify", "notify")
+    """The message's own importance; none or an unknown one is ``important``. No rule of a
+    home (night, a cap): a phone that relays to others may apply its own."""
     note = {"message": "Pars", "sujet": "routine"} | ({"urgence": urgence} if urgence else {})
     aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Noté.", "notify": [note]})
     await _converse(hass, "Rappelle-moi")
-    assert [call.data["data"]["push"] for call in sent] == [{"interruption-level": level}]
+    assert [call.data["data"]["push"] for call in phone] == [{"interruption-level": level}]
 
 
-async def test_the_chosen_notify_service_gets_them(
+async def test_each_chosen_phone_gets_them(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """The integration's option, read at each sending: no reload after choosing it."""
-    default = async_mock_service(hass, "notify", "notify")
-    chosen = async_mock_service(hass, "notify", "intermediary")
-    hass.config_entries.async_update_entry(
-        init_integration, options={CONF_NOTIFY_SERVICE: "notify.intermediary"}
-    )
+    """The options are read at each sending: no reload after choosing the phones."""
+    (first, to_first), (second, to_second) = add_phone(hass, "A"), add_phone(hass, "B b")
+    _, to_other = add_phone(hass, "Other")
+    choose_phones(hass, init_integration, first, second)
     answer = {"reply": "Noté.", "notify": [{"message": "Pars", "sujet": "routine"}]}
     aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
     await _converse(hass, "Rappelle-moi")
-    assert (len(default), len(chosen)) == (0, 1)
+    assert (len(to_first), len(to_second), len(to_other)) == (1, 1, 0)
+
+
+@pytest.mark.parametrize("chosen", [None, "deleted"], ids=["none", "deleted"])
+async def test_without_a_phone_nothing_is_sent(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+    chosen: str | None,
+) -> None:
+    """No fallback (``notify.notify`` reaches every phone): a line in the log, the reply
+    spoken."""
+    everyone = async_mock_service(hass, "notify", "notify")
+    if chosen:
+        choose_phones(hass, init_integration, chosen)
+    answer = {"reply": "Rappel noté.", "notify": [{"message": "Pars", "sujet": "routine"}]}
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
+    response = await _converse(hass, "Rappelle-moi")
+    assert response.speech["plain"]["speech"] == "Rappel noté."
+    assert everyone == [] and "no phone" in caplog.text
 
 
 @pytest.mark.parametrize("refusing", [False, True], ids=["missing", "refuses the format"])
-async def test_without_a_working_notify_service_the_reply_is_still_spoken(
+async def test_a_phone_that_fails_loses_its_notification_never_the_reply(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
     init_integration: MockConfigEntry,
     refusing: bool,
 ) -> None:
-    """No ``notify.notify``, or one that refuses ``data`` (as ``notify.send_message`` does):
-    the notification is lost (logged), never the reply."""
+    """A phone without its notify service, or one that refuses ``data``: logged; the other
+    phones still get it and the reply is spoken."""
+    broken = dr.async_get(hass).async_get_or_create(
+        config_entry_id=init_integration.entry_id, identifiers={("x", "broken")}, name="Broken"
+    )
     if refusing:
-        async_mock_service(hass, "notify", "notify", schema=vol.Schema({"message": str}))
+        async_mock_service(hass, "notify", "mobile_app_broken", schema=vol.Schema({"message": str}))
+    working, sent = add_phone(hass, "Working")
+    choose_phones(hass, init_integration, broken.id, working)
     answer = {"reply": "Rappel noté.", "notify": [{"message": "Pars", "sujet": "routine"}]}
     aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
     response = await _converse(hass, "Rappelle-moi")
     assert response.speech["plain"]["speech"] == "Rappel noté."
+    assert len(sent) == 1

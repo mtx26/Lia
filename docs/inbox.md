@@ -16,7 +16,7 @@ subject `questions`, which only Lia uses. The whole flow and its guarantees are 
 | `503` | No server could be reached. |
 
 Each entry is `{"message", "sujet", "title", "urgence", "data"}`, written by the service. Home
-Assistant sends it to the notify service of its options. The `data.tag` (for Tempo, `lia-tempo-<id>`) lets
+Assistant sends it to the phones of its options. The `data.tag` (for Tempo, `lia-tempo-<id>`) lets
 the next notification of the same question replace it. Its buttons and what a press does are in
 [notification-buttons.md](notification-buttons.md).
 

@@ -10,11 +10,12 @@ into a message to Lia. The server side is in [inbox.md](inbox.md).
 | Event `lia_inbox` (fired by a service's integration while it has questions) | `POST /v1/inbox` |
 | Home Assistant has started (or the entry is loaded after the start) | `POST /v1/inbox` once |
 
-One call runs at a time. Events during a call cause exactly one more call after it. The call
+With no phone chosen, there is no call: the questions wait in the servers. One call runs at a
+time. Events during a call cause exactly one more call after it. The call
 waits up to 300 s: the notifications exist only in its response. If Lia fails, nothing is sent
 and the questions wait in the servers for the next event.
 
-Each entry of the response is sent to the notify service as written, except its buttons (below).
+Each entry of the response is sent to the phones chosen as written, except its buttons (below).
 The format sent is in [home-assistant.md](home-assistant.md#notifications).
 
 ## Buttons

@@ -8,12 +8,14 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import slugify
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.lia.const import DOMAIN
+from custom_components.lia.const import CONF_NOTIFY_DEVICES, DOMAIN
 
 BASE = "http://lia:8000"
 TOKEN = "super-secret-token"
@@ -80,3 +82,27 @@ async def init_integration(
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
     return mock_config_entry
+
+
+def add_phone(hass: HomeAssistant, name: str) -> tuple[str, list[ServiceCall]]:
+    """A phone of the Companion App (a ``mobile_app`` device): its device id and the calls of
+    its service ``notify.mobile_app_<name>``."""
+    entry = MockConfigEntry(domain="mobile_app", title=name)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("mobile_app", name)}, name=name
+    )
+    return device.id, async_mock_service(hass, "notify", slugify(f"mobile_app_{name}"))
+
+
+def choose_phones(hass: HomeAssistant, entry: MockConfigEntry, *devices: str) -> None:
+    """The phones chosen in Lia's options."""
+    hass.config_entries.async_update_entry(entry, options={CONF_NOTIFY_DEVICES: list(devices)})
+
+
+@pytest.fixture
+def phone(hass: HomeAssistant, init_integration: MockConfigEntry) -> list[ServiceCall]:
+    """One phone chosen in Lia's options: the calls of its notify service."""
+    device, sent = add_phone(hass, "Phone")
+    choose_phones(hass, init_integration, device)
+    return sent

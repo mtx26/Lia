@@ -23,7 +23,7 @@ choices. Its notification is then sent without a review.
 | The service (Tempo) | Owns its questions, their choices and what Lia may answer alone. Decides. Writes every text of the notification. |
 | Lia | Reviews each question with the model and read-only tools. Gives advice: a choice and proofs. Knows no question type and keeps no rule. |
 | Lia's Home Assistant integration | Asks Lia to review, sends the notifications, turns a button press into a message to Lia. |
-| The notify service | Chosen in the integration's options. Delivers. Never removes duplicates. |
+| The phones | Chosen in the integration's options. Without one, no question is reviewed. Nothing removes duplicates. |
 
 The subject `questions` belongs to Lia alone. No other emitter sends it.
 
@@ -56,7 +56,7 @@ sequenceDiagram
         Tempo-->>Lia: zero or one notification, tag lia-tempo-q1
     end
     Lia-->>HA: notify list
-    HA->>Phone: notify service, group questions, buttons in thread lia-tempo-q1
+    HA->>Phone: notify.mobile_app_*, group questions, buttons in thread lia-tempo-q1
     Person->>Phone: presses « Cours normal »
     Phone->>HA: mobile_app_notification_action
     HA->>Lia: POST /v1/conversation, text Cours normal, thread lia-tempo-q1, the person
@@ -64,7 +64,7 @@ sequenceDiagram
     Note over Tempo: exactly a choice of this question: applied, no model
     Tempo-->>Lia: lia/reply at once, with a notification, same tag
     Lia-->>HA: reply
-    HA->>Phone: notify service, same tag, replaces the question
+    HA->>Phone: notify.mobile_app_*, same tag, replaces the question
 ```
 
 « Répondre » is different: the text typed is an ordinary conversation with Lia in the same
@@ -77,7 +77,7 @@ while it was stopped fired no event.
 
 | Guarantee | Why | Rules |
 |---|---|---|
-| One question, one notification | The notify service removes no duplicate, so none may be sent. The service hands a question over once, and only Lia sends it. | [One call at a time](notification-buttons.md#when-lia-reviews-the-questions) |
+| One question, one notification | Nothing removes duplicates, so none may be sent. The service hands a question over once, and only Lia sends it. | [One call at a time](notification-buttons.md#when-lia-reviews-the-questions) |
 | A review changes nothing | Nobody is there to agree, and the model reads imported text that may try to give it orders. | [Tools of a review turn](inbox.md#tools-of-a-review-turn) |
 | No advice without evidence | The person, or the service, decides on it. Lia writes nothing else: the text is the service's. | [Proof check](inbox.md#proof-check) |
 | The service decides | It alone knows what an answer does. Tempo keeps what Lia may answer alone in `LIA_AUTONOMY`. | [Server protocol](inbox.md#server-protocol) |

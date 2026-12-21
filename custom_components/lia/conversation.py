@@ -6,7 +6,7 @@ it speaks Lia's ``reply`` or a generic error message; raw error details and inte
 only logged. After each reply it fires ``lia_reply`` with the servers of the turn: the
 integration of each service acts on its own (refreshes its entities after a change, for
 example); this agent knows none of them. The notifications of the reply (``notify``) are
-sent to the chosen notify service, once: each reply is received once (the retry after a
+sent to the phones chosen, once: each reply is received once (the retry after a
 dropped connection reads the reply the first attempt never delivered).
 """
 

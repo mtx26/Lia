@@ -1,11 +1,12 @@
-"""Lia's notifications, sent to the chosen notify service, and the buttons of a Lia thread.
+"""Lia's notifications, sent to the phones chosen, and the buttons of a Lia thread.
 
 The servers write each notification as ``{"message", "sujet", "title", "urgence", "data"}``
-(``docs/api.md``). It is sent in the Companion App's format: ``title``, ``message`` and
+(``docs/api.md``). Each phone chosen in the options (a ``mobile_app`` device) gets it from its
+service ``notify.mobile_app_<name>``, in the Companion App's format: ``title``, ``message`` and
 ``data``, where ``group`` and ``tag`` default to the subject (a notification replaces the
-previous one of its subject, as with the home's former gateway) and ``push.interruption-level``
-comes from the urgency (``LEVELS``). Lia applies no rule of a home, such as quiet nights: the
-service chosen (``notify_service`` option) does.
+previous one of its subject) and ``push.interruption-level`` comes from the message's urgency
+(``LEVELS``). No phone chosen: nothing is sent. Lia applies no rule of a home (quiet nights, for
+example): a phone that relays to others may.
 
 A notification whose ``data.tag`` names a Lia thread (``lia-…``, such as ``lia-tempo-<id>``)
 may carry buttons in ``data.actions``: ``{"title": …}`` for a fixed answer, or ``{"title": …,
@@ -28,14 +29,15 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
+from homeassistant.util import slugify
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     ACTION_PREFIX,
-    CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_DEVICES,
     CONVERSATION_PREFIX,
-    DEFAULT_NOTIFY_SERVICE,
     DOMAIN,
     EVENT_REPLY,
     LEVELS,
@@ -143,13 +145,20 @@ def _app_format(note: dict[str, Any]) -> dict[str, Any]:
     return sent
 
 
+def phones(hass: HomeAssistant, entry: ConfigEntry[Any]) -> list[str]:
+    """The notify services of the phones chosen, named as the Companion App names them
+    (``mobile_app_<device name>``); a phone removed since is left out."""
+    registry = dr.async_get(hass)
+    devices = [registry.async_get(device) for device in entry.options.get(CONF_NOTIFY_DEVICES, [])]
+    return [slugify(f"mobile_app_{device.name}") for device in devices if device and device.name]
+
+
 async def notify(
     hass: HomeAssistant, entry: ConfigEntry[Any], notes: Any, context: Context
 ) -> set[str]:
-    """Send Lia's notifications to the chosen notify service; a malformed one is skipped
-    (logged). Returns the Lia threads notified."""
-    service = entry.options.get(CONF_NOTIFY_SERVICE, DEFAULT_NOTIFY_SERVICE)
-    domain, _, name = service.partition(".")
+    """Send Lia's notifications to each phone chosen; a malformed one is skipped (logged).
+    Returns the Lia threads notified."""
+    services = phones(hass, entry)
     delivered: set[str] = set()
     for note in notes if isinstance(notes, list) else []:
         if not (
@@ -170,13 +179,18 @@ async def notify(
         if isinstance(note.get("data"), dict):
             wired = wire(note["data"])
             fields["data"] = note["data"] if wired is None else wired[1]
-        try:
-            await hass.services.async_call(domain, name, _app_format(fields), context=context)
-        # The service is missing, failed or refuses the format: never the reply.
-        except (HomeAssistantError, vol.Invalid) as err:
-            LOGGER.warning("Lia notification not delivered by %s: %s", service, err)
+        if not services:
+            LOGGER.warning("Lia notification not sent: no phone chosen in Lia's options")
             continue
-        if wired is not None:
+        payload, sent = _app_format(fields), False
+        for service in services:
+            try:
+                await hass.services.async_call("notify", service, payload, context=context)
+                sent = True
+            # The phone's service is missing, failed or refuses the format: never the reply.
+            except (HomeAssistantError, vol.Invalid) as err:
+                LOGGER.warning("Lia notification not delivered by notify.%s: %s", service, err)
+        if sent and wired is not None:
             thread, _ = wired
             delivered.add(thread)
             if (kept := hass.data.get(BUTTONS)) is not None:

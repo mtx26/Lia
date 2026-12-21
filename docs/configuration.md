@@ -2,7 +2,7 @@
 
 The Lia server reads environment variables `LIA_*` and Docker secrets in `/run/secrets`. It
 refuses to start when a required value is missing. The Home Assistant integration has its own
-options: the notify service and the Claude model ([home-assistant.md](home-assistant.md)).
+options: the phones to notify and the Claude model ([home-assistant.md](home-assistant.md)).
 
 ## Variables
 

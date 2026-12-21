@@ -21,10 +21,9 @@ CONVERSATION_TIMEOUT_SECONDS: Final = 150
 """Lia stops starting model calls after 90 s; a long last call to a server and the final answer
 still fit: the user hears the real outcome."""
 
-CONF_NOTIFY_SERVICE: Final = "notify_service"
-DEFAULT_NOTIFY_SERVICE: Final = "notify.notify"
-"""Lia sends in the Companion App's format; a home that applies its own rules (night, for
-example) chooses its intermediary here."""
+CONF_NOTIFY_DEVICES: Final = "notify_devices"
+"""The phones of the Companion App (``mobile_app`` devices) that get Lia's notifications. None:
+nothing is sent (``notify.notify`` would reach every phone)."""
 LEVELS: Final = {"info": "passive", "important": "active", "urgent": "time-sensitive"}
 """The servers' ``urgence`` as the iOS interruption level; none or an unknown one is
 ``important``."""

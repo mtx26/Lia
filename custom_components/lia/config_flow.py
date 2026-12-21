@@ -1,4 +1,4 @@
-"""Config, reauth and options flows for Lia (URL, token; the notify service and the Claude
+"""Config, reauth and options flows for Lia (URL, token; the phones to notify and the Claude
 model in the options)."""
 
 from __future__ import annotations
@@ -9,8 +9,10 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    DeviceSelector,
+    DeviceSelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -28,7 +30,7 @@ from .api import (
     LiaError,
     normalize_url,
 )
-from .const import CONF_LLM_MODEL, CONF_NOTIFY_SERVICE, DOMAIN, LOGGER
+from .const import CONF_LLM_MODEL, CONF_NOTIFY_DEVICES, DOMAIN, LOGGER
 
 USER_SCHEMA = vol.Schema(
     {
@@ -123,27 +125,16 @@ class LiaConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-def _notify_selector(hass: HomeAssistant) -> SelectSelector:
-    """Home Assistant's notify services (another name can still be typed)."""
-    names = sorted(f"notify.{name}" for name in hass.services.async_services_for_domain("notify"))
-    return SelectSelector(
-        SelectSelectorConfig(options=names, custom_value=True, mode=SelectSelectorMode.DROPDOWN)
-    )
-
-
-def _check_notify(hass: HomeAssistant, service: str) -> dict[str, str]:
-    domain, _, name = service.partition(".")
-    if domain != "notify" or not hass.services.has_service(domain, name):
-        return {CONF_NOTIFY_SERVICE: "invalid_notify_service"}
-    return {}
+PHONES_SELECTOR = DeviceSelector(DeviceSelectorConfig(integration="mobile_app", multiple=True))
+"""The phones of the Companion App; a relay that registers as one is listed too."""
 
 
 class LiaOptionsFlow(OptionsFlow):
-    """The notify service, stored in the entry; the Claude model, held by Lia (``GET``/``PUT
+    """The phones to notify, stored in the entry; the Claude model, held by Lia (``GET``/``PUT
     /v1/llm``)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the notify service, and the model among those Lia's API key may use."""
+        """Choose the phones, and the model among those Lia's API key may use."""
         entry = self.config_entry
         # An entry that did not load (Lia unreachable, token refused) has no client yet.
         client: LiaApiClient = getattr(entry, "runtime_data", None) or client_for(
@@ -161,24 +152,23 @@ class LiaOptionsFlow(OptionsFlow):
             return self.async_abort(reason="llm_disabled")
         errors: dict[str, str] = {}
         if user_input is not None:
-            notify = user_input.get(CONF_NOTIFY_SERVICE)
-            if notify:
-                errors = _check_notify(self.hass, notify)
             model = user_input.get(CONF_LLM_MODEL)
-            if not errors and model and model != state.get("model"):
+            if model and model != state.get("model"):
                 errors = await _choose(client, model)
             if not errors:
-                return self.async_create_entry(data={CONF_NOTIFY_SERVICE: notify} if notify else {})
+                devices = user_input.get(CONF_NOTIFY_DEVICES)
+                return self.async_create_entry(
+                    data={CONF_NOTIFY_DEVICES: devices} if devices else {}
+                )
         selector = SelectSelector(
             SelectSelectorConfig(options=list(state["models"]), mode=SelectSelectorMode.DROPDOWN)
         )
         schema = vol.Schema(
             {
-                vol.Optional(CONF_NOTIFY_SERVICE): _notify_selector(self.hass),
+                vol.Optional(CONF_NOTIFY_DEVICES): PHONES_SELECTOR,
                 vol.Optional(CONF_LLM_MODEL): selector,
             }
         )
-        # Empty when none is chosen: the default (notify.notify) need not exist to change the model.
         current = {**entry.options, CONF_LLM_MODEL: state.get("model")}
         return self.async_show_form(
             step_id="init",

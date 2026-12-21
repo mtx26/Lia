@@ -2,7 +2,8 @@
 
 * ``Inbox``: on ``lia_inbox`` (fired by a service's integration while it has questions) and
   once Home Assistant has started, Lia reviews the questions (``POST /v1/inbox``) and the
-  notifications it returns are sent to the chosen notify service.
+  notifications it returns are sent to the phones chosen. With no phone, no review: a question
+  is handed over only once, so it waits in its server.
 * ``Presses``: a button of a notification in a Lia thread (``notifications.py``) is said to
   Lia in that thread, in the name of the person who pressed it. Lia's reply replaces the
   notification (same tag): the one the server writes for the thread, else Lia's spoken reply.
@@ -19,7 +20,7 @@ from homeassistant.core import Context, Event, HomeAssistant, callback
 
 from .api import LiaApiClient, LiaError
 from .const import LLM_UNAVAILABLE, LOGGER, UNAVAILABLE
-from .notifications import Buttons, deliver, notify, parse_action, said
+from .notifications import Buttons, deliver, notify, parse_action, phones, said
 
 REPLY_BUTTON = {"title": "Répondre", "behavior": "textInput"}
 """Lia's reply keeps the thread open: the person can answer it from the phone."""
@@ -71,6 +72,9 @@ class Inbox:
             self._running = False
 
     async def _review(self) -> None:
+        if not phones(self._hass, self._entry):
+            LOGGER.info("Questions not reviewed: no phone chosen in Lia's options")
+            return
         try:
             notes = await self._client.inbox()
         except LiaError as err:  # the questions stay in the servers' inboxes
