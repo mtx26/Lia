@@ -41,11 +41,13 @@
         "description": "Les téléphones qui reçoivent les notifications de Lia, et le modèle Claude utilisé. Lia teste le modèle avant de l'utiliser.",
         "data": {
           "notify_devices": "Téléphones à notifier",
-          "llm_model": "Modèle d'IA"
+          "llm_model": "Modèle d'IA",
+          "listen_again": "Réécouter après chaque réponse"
         },
         "data_description": {
           "notify_devices": "Téléphones de l'app mobile Home Assistant. Chacun reçoit les notifications de Lia au format de l'app. Aucun : Lia n'envoie aucune notification et les questions des services attendent.",
-          "llm_model": "Modèles Claude accessibles avec la clé API de Lia."
+          "llm_model": "Modèles Claude accessibles avec la clé API de Lia.",
+          "listen_again": "Un assistant vocal rouvre le micro après chaque réponse, sans mot d'activation. Désactivé : seulement après une réponse qui pose une question, comme Assist."
         }
       }
     },

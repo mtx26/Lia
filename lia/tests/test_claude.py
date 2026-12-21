@@ -19,6 +19,7 @@ from lia.store import Store
 HA = "H" * 32
 TOOL = {"name": "get_agenda", "description": "L'agenda", "input_schema": {"type": "object"}}
 TOOLS = Tools("Tu es Lia.", [TOOL], frozenset())
+SHAPE: dict[str, Any] = {"effort": "medium", "max_tokens": 16_000}
 THOUGHT = {"type": "thinking", "thinking": "", "signature": "sig"}
 CALL = {"type": "tool_use", "id": "t1", "name": "get_agenda", "input": {"day": "demain"}}
 
@@ -70,7 +71,7 @@ class Api:
 
 
 async def step(*answers: httpx2.Response | Exception) -> ModelTurn:
-    chat = ClaudeChat(Api(*answers).client, TOOLS, "claude-opus-5-5")
+    chat = ClaudeChat(Api(*answers).client, TOOLS, "claude-opus-5-5", **SHAPE)
     return await chat.step(chat.open([], "Salut"), 5)
 
 
@@ -84,7 +85,7 @@ async def test_a_message_with_a_tool() -> None:
     """The answer goes back unchanged with the result; each call reads the cache of the one
     before: same tools, instructions and earlier messages."""
     api = Api(message(THOUGHT, CALL, stop="tool_use"), message(THOUGHT, text("Un cours.")))
-    chat = ClaudeChat(api.client, TOOLS, "claude-opus-5-5")
+    chat = ClaudeChat(api.client, TOOLS, "claude-opus-5-5", effort="high", max_tokens=1234)
     history = [{"role": "user", "content": "Salut"}, {"role": "assistant", "content": " "}]
     conversation = chat.open(history, "Et demain ?")
     turn = await chat.step(conversation, 5)
@@ -99,6 +100,7 @@ async def test_a_message_with_a_tool() -> None:
         {"role": "assistant", "content": "…"},
         {"role": "user", "content": "Et demain ?"},
     ]
+    assert (first["output_config"], first["max_tokens"]) == ({"effort": "high"}, 1234)
     same = ("model", "tools", "system", "output_config", "cache_control", "fallbacks")
     assert {k: first[k] for k in same} == {k: second[k] for k in same}
     assert first["tools"] == [TOOL] and first["system"][0]["text"] == "Tu es Lia."
@@ -122,7 +124,7 @@ async def test_when_another_model_goes_on_the_calls_of_the_first_are_void() -> N
         message(THOUGHT, text("Je regarde."), CALL, switch, {**CALL, "id": "t2"}, stop="tool_use"),
         message(text("Voilà.")),
     )
-    chat = ClaudeChat(api.client, TOOLS, "claude-opus-5-5")
+    chat = ClaudeChat(api.client, TOOLS, "claude-opus-5-5", **SHAPE)
     conversation = chat.open([], "Salut")
     turn = await chat.step(conversation, 5)
     assert [call.id for call in turn.calls] == ["t2"]
@@ -195,7 +197,7 @@ def test_the_model_is_chosen_among_those_lia_can_use(tmp_path: Path) -> None:
         httpx2.Response(200, json=page), message(stop="max_tokens"), error(404, "not_found_error")
     )
     lia = TestClient(
-        create_app(settings(tmp_path), claude=api.client),
+        create_app(settings(tmp_path, llm_effort="low"), claude=api.client),
         headers={"Authorization": f"Bearer {HA}"},
     )
     assert lia.get("/v1/llm").json() == {
@@ -203,6 +205,7 @@ def test_the_model_is_chosen_among_those_lia_can_use(tmp_path: Path) -> None:
         "model": "claude-opus-5-5",
         "default": "claude-opus-5-5",
         "models": ["claude-opus-5-5", "claude-sonnet-5-5"],
+        "budget_seconds": 90.0,
     }
     unknown = lia.put("/v1/llm", json={"model": "claude-haiku-4-5"})
     assert unknown.status_code == 422 and api.asked == []
@@ -210,5 +213,6 @@ def test_the_model_is_chosen_among_those_lia_can_use(tmp_path: Path) -> None:
         "claude-sonnet-5-5"
     )
     assert api.asked[0]["model"] == "claude-sonnet-5-5"  # tried before it is kept
+    assert api.asked[0]["output_config"] == {"effort": "low"}  # as a message will ask
     assert lia.put("/v1/llm", json={"model": None}).status_code == 422
     assert store.model() == "claude-sonnet-5-5"

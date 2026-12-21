@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx2
@@ -65,6 +66,7 @@ def lia(
         servers={name: f"http://{name}/mcp" for name in names},
         server_tokens={name: "T" * 32 for name in names},
         data_dir=tmp_path,
+        review_tools="moodle_deadlines",
     )
     app = create_app(
         settings,
@@ -403,6 +405,7 @@ def over_the_network(tmp_path: Path, chat: ScriptedChat, **urls: str) -> TestCli
         server_tokens={name: "T" * 32 for name in urls},
         data_dir=tmp_path,
         call_timeout_seconds=1,
+        review_tools="moodle_deadlines",
     )
     app = create_app(settings, claude=object(), chat=chat)
     return TestClient(app, headers={"Authorization": f"Bearer {HA}"})
@@ -439,7 +442,8 @@ def test_a_plain_server_that_hangs_does_not_stop_the_review(tmp_path: Path) -> N
 def test_no_new_review_once_out_of_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The notifications only reach Home Assistant with the response: the other questions wait
     for the next call."""
-    monkeypatch.setattr(lia_app, "INBOX_SECONDS", -1.0)
+    times = iter([0.0])  # the deadline is set, then the budget is long spent
+    monkeypatch.setattr(lia_app, "time", SimpleNamespace(monotonic=lambda: next(times, 1e6)))
     tempo = FakeTempo([EXAM, CLASS])
     client = lia(tmp_path, ScriptedChat(says("?"), says("?")), tempo)
     assert [note["data"]["tag"] for note in inbox(client)] == ["lia-tempo-q1"]

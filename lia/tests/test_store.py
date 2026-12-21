@@ -156,3 +156,16 @@ def test_kept_messages_are_purged_after_30_days(tmp_path: Path) -> None:
     assert len(store.history(me, "lia-a")) == 2
     store.purge(datetime.now(UTC) + timedelta(days=31))
     assert store.history(me, "lia-a") == [] and store.conversations(me) == []
+
+
+def test_another_home_keeps_fewer_messages_for_less_time(tmp_path: Path) -> None:
+    store = Store(tmp_path / "lia.sqlite3", history_messages=2, retention_days=7)
+    me = user_scope("me")
+    for n in range(3):
+        store.remember(me, "lia-a", f"m{n}", f"r{n}")
+    assert [m["content"] for m in store.history(me, "lia-a")] == ["m1", "r1", "m2", "r2"]
+    store.purge(datetime.now(UTC) + timedelta(days=6))
+    assert len(store.messages(me, "lia-a")) == 6
+    store.purge(datetime.now(UTC) + timedelta(days=8))
+    assert store.messages(me, "lia-a") == []
+    assert Store(tmp_path / "none.sqlite3", history_messages=0).history(me, "lia-a") == []

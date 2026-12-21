@@ -17,7 +17,8 @@ from lia.store import Store, user_scope
 def main() -> int:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    store = Store(Settings().data_dir / "lia.sqlite3")
+    settings = Settings()
+    store = Store(settings.data_dir / "lia.sqlite3", retention_days=settings.retention_days)
     rows = [json.loads(line) for line in sys.stdin if line.strip()]
     added = store.import_messages(user_scope(sys.argv[1]), rows)
     print(f"{added} of {len(rows)} messages imported")

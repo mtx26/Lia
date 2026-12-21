@@ -18,4 +18,4 @@ person's last conversation, or a new one.
 
    Use `""` as the id for the shared conversations (no user).
 
-Messages older than the retention (30 days) and messages already imported are skipped.
+Messages older than the retention (`LIA_RETENTION_DAYS`) and messages already imported are skipped.

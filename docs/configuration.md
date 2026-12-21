@@ -1,8 +1,9 @@
 # Settings (reference)
 
 The Lia server reads environment variables `LIA_*` and Docker secrets in `/run/secrets`. It
-refuses to start when a required value is missing. The Home Assistant integration has its own
-options: the phones to notify and the Claude model ([home-assistant.md](home-assistant.md)).
+refuses to start when a required value is missing or out of bounds. The Home Assistant
+integration has its own options: the phones to notify, the Claude model and listening again
+after each reply ([home-assistant.md](home-assistant.md#setup-and-options)).
 
 ## Variables
 
@@ -10,8 +11,16 @@ options: the phones to notify and the Claude model ([home-assistant.md](home-ass
 |---|---|---|
 | `LIA_SERVERS` | required | The MCP servers, in order, as JSON: `{"tempo": "http://api:8000/mcp"}`. A name is a lowercase identifier, never `ha` (`lia_ha_token` is Home Assistant's token to Lia). The first server that serves the turn tools leads a turn ([servers.md](servers.md)). |
 | `LIA_CALL_TIMEOUT_SECONDS` | `120` | Longest single call to a server. A call may compute for a while, such as a re-plan. |
-| `LIA_REVIEW_TOOLS` | `moodle_deadlines` | Tools of the non-leading servers that a review may use, separated by commas. Empty: none. List only reads that import no untrusted text. Never coachbox's `check_mail`. |
+| `LIA_REVIEW_TOOLS` | empty | Tools of the non-leading servers that a review may use, separated by commas. Empty: none. List only reads that import no untrusted text. Never coachbox's `check_mail`. |
+| `LIA_CONVERSATION_BUDGET_SECONDS` | `90` | Wall-clock budget of a message and of a review: no new model call once spent. Also the time after which one `POST /v1/inbox` starts no new review. Above 5. Home Assistant reads it from `GET /v1/llm` and waits this budget plus 60 s for a message, twice it plus 120 s for the reviews. |
+| `LIA_ASSISTANT_NAME` | `Lia` | Name the assistant gives itself, in the default prompt. |
+| `LIA_SYSTEM_PROMPT` | the default prompt | Who the assistant is and how it speaks, replacing `Tu es <name>, l'assistant de la maison. Ne te présente pas à chaque réponse.` How it works with the services is always added after it, then their instructions. |
+| `LIA_SYSTEM_PROMPT_FILE` | none | `LIA_SYSTEM_PROMPT` read from this file, such as a Docker config. Not with `LIA_SYSTEM_PROMPT`. |
+| `LIA_HISTORY_MESSAGES` | `40` | Last messages of the conversation, each with its answer, given back to the model. `0`: none. |
+| `LIA_RETENTION_DAYS` | `30` | Messages older than this are deleted. At least 1. |
 | `LIA_LLM_MODEL` | `claude-opus-5-5` | Claude model used until one is chosen in Home Assistant. |
+| `LIA_LLM_EFFORT` | `medium` | Claude's effort: `low`, `medium`, `high`, `xhigh` or `max`. More reasons better, costs more and takes longer. |
+| `LIA_LLM_MAX_TOKENS` | `16000` | Room for the reasoning and the answer of one model call. A call that reaches it interrupts the turn. |
 | `LIA_DATA_DIR` | `/data` | Directory of Lia's SQLite database. Mount a volume there. |
 
 ## Secrets
@@ -27,6 +36,7 @@ options: the phones to notify and the Claude model ([home-assistant.md](home-ass
 ```yaml
 environment:
   LIA_SERVERS: '{"tempo": "http://api:8000/mcp", "moodlebox": "http://moodlebox:8000/mcp"}'
+  LIA_REVIEW_TOOLS: moodle_deadlines
 secrets:
   - lia_ha_token
   - lia_tempo_token
@@ -34,7 +44,7 @@ secrets:
   - lia_anthropic_api_key
 ```
 
-`LIA_REVIEW_TOOLS` keeps its default here: reviews may call `moodle_deadlines` from moodlebox.
+Reviews may call `moodle_deadlines` from moodlebox: a read of the person's deadlines.
 
 Run one replica only. Lia allows one message at a time per person with a lock in memory.
 

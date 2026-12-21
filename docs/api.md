@@ -68,8 +68,9 @@ conversation's first message.
 
 ## GET and PUT /v1/llm
 
-`GET` returns `{"enabled", "model", "default", "models"}`. The project's models are listed at
-most once an hour.
+`GET` returns `{"enabled", "model", "default", "models", "budget_seconds"}`. The project's models
+are listed at most once an hour. `budget_seconds` is `LIA_CONVERSATION_BUDGET_SECONDS`: Home
+Assistant sets how long it waits from it.
 
 `PUT` takes `{"model": "<name>"}`, or `{"model": null}` for the default. Lia first probes the
 model with one short request.

@@ -37,7 +37,7 @@ The server that serves `inbox` and `start_review` leads each review. Both are tu
 | Server | Tools given to the model |
 |---|---|
 | Leading server | Tools marked `lia/review`, and tools marked `lia/proofs` (its answer). |
-| Other servers | Only the names in `LIA_REVIEW_TOOLS` (default `moodle_deadlines`). |
+| Other servers | Only the names in `LIA_REVIEW_TOOLS` (none by default). |
 | Another leading server | None. |
 
 A tool marked `lia/proofs` exists only in a review: a conversation never gets it.
@@ -64,10 +64,10 @@ the person.
 | Case | What Lia does |
 |---|---|
 | Claude not configured, down, refusing, or another error of the model | `interrupt_turn`: the service sends its question as it is. |
-| Review budget spent (90 s, as a message), or the model's answer cut or empty | `interrupt_turn`. |
+| Review budget spent (as a message, `LIA_CONVERSATION_BUDGET_SECONDS`), or the model's answer cut or empty | `interrupt_turn`. |
 | Another server fails or times out during the review | The model reads an error and goes on. |
 | The leading server fails or times out during the review | Nothing is sent for this question, which stays in the server's inbox. The other questions go on. |
-| Reviews take more than 90 s in one call | No new review starts. The rest waits for the next call. |
+| Reviews take more than that budget in one call | No new review starts. The rest waits for the next call. |
 
 Each review has its own connection, so a lost one never takes the notifications of the others
 with it. In a review, only the leading server notifies: `lia/notify` from another server's tool

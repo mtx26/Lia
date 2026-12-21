@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any
 
 from anthropic import (
     APIConnectionError,
@@ -29,7 +29,7 @@ from anthropic.types.beta import (
     BetaToolParam,
 )
 
-from lia.config import Settings
+from lia.config import Effort, Settings
 from lia.loop import LLMUnavailableError, ModelTurn, ToolCall, dump_result
 from lia.server import Tools
 
@@ -38,10 +38,6 @@ logger = logging.getLogger(__name__)
 NO_KEY = "clé de l'API Claude absente"
 DENIED = "accès à l'API Claude refusé (clé)"
 NO_CREDIT = "crédit ou plafond de l'API Claude épuisé"
-MAX_TOKENS = 16_000
-"""Room for the reasoning and the answer (both count)."""
-EFFORT: Final = "medium"
-"""Enough reasoning to notice a missing or ambiguous value before acting."""
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -89,7 +85,8 @@ async def create(
     *,
     system: list[BetaTextBlockParam] | None = None,
     tools: list[BetaToolParam] | None = None,
-    max_tokens: int = MAX_TOKENS,
+    effort: Effort,
+    max_tokens: int,
 ) -> BetaMessage:
     """One request, always of the same shape: a model accepted once is accepted for a message."""
     return await client.beta.messages.create(
@@ -98,7 +95,7 @@ async def create(
         system=system or [],
         tools=tools or [],
         messages=messages,
-        output_config={"effort": EFFORT},
+        output_config={"effort": effort},
         # The conversation grows at its end: each call of a message reads the one before.
         cache_control={"type": "ephemeral"},
         # A harmless request wrongly declined by a safety filter is answered by another model.
@@ -107,10 +104,11 @@ async def create(
     )
 
 
-async def probe(client: AsyncAnthropic, model: str, seconds: float) -> None:
+async def probe(client: AsyncAnthropic, model: str, seconds: float, effort: Effort) -> None:
     """A minimal request to ``model``; raises when it cannot be used."""
     async with asyncio.timeout(seconds):
-        await create(client, model, [{"role": "user", "content": "Réponds : ok"}], max_tokens=16)
+        ok: list[BetaMessageParam] = [{"role": "user", "content": "Réponds : ok"}]
+        await create(client, model, ok, effort=effort, max_tokens=16)
 
 
 def answered(content: list[BetaContentBlock]) -> list[BetaContentBlock]:
@@ -137,9 +135,13 @@ class ClaudeConversation:
 class ClaudeChat:
     """The model of one message: the server's instructions and tools, the model chosen."""
 
-    def __init__(self, client: AsyncAnthropic, tools: Tools, model: str) -> None:
+    def __init__(
+        self, client: AsyncAnthropic, tools: Tools, model: str, *, effort: Effort, max_tokens: int
+    ) -> None:
         self._client = client
         self._model = model
+        self._effort = effort
+        self._max_tokens = max_tokens
         # In the server's order: every message starts with the same tools and instructions,
         # which the cache serves.
         self._tools: list[BetaToolParam] = [
@@ -172,6 +174,8 @@ class ClaudeChat:
                     conversation.messages,
                     system=self._system,
                     tools=self._tools,
+                    effort=self._effort,
+                    max_tokens=self._max_tokens,
                 )
         except (AuthenticationError, PermissionDeniedError) as exc:
             raise LLMUnavailableError(DENIED) from exc

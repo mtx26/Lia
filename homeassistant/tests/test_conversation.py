@@ -19,7 +19,9 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from .conftest import BASE, add_phone, calls, choose_phones
+from custom_components.lia.const import CONF_LISTEN_AGAIN
+
+from .conftest import BASE, LLM_STATE, add_phone, calls, choose_phones
 
 AGENT = "conversation.lia_assistant"
 
@@ -123,6 +125,49 @@ async def test_after_each_reply_the_voice_assistant_listens_again(
         hass, "message", None, Context(), language="fr", agent_id=AGENT
     )
     assert result.continue_conversation
+
+
+async def test_listening_again_can_be_turned_off(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Off in the options: Assist decides, as for any agent (after a « ? » only)."""
+    hass.config_entries.async_update_entry(init_integration, options={CONF_LISTEN_AGAIN: False})
+    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "C'est fait.", "changed": False})
+    result = await conversation.async_converse(
+        hass, "message", None, Context(), language="fr", agent_id=AGENT
+    )
+    assert not result.continue_conversation
+
+
+async def test_home_assistant_waits_as_long_as_lia_s_budget_allows(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lia gives its budget of a message (``LIA_CONVERSATION_BUDGET_SECONDS``): a message waits
+    it and 60 s, the review of the questions twice it and 120 s."""
+    session = async_get_clientsession(hass)
+    original = session._request
+    waits: dict[str, float] = {}
+
+    async def record(*args: Any, **kwargs: Any) -> Any:
+        waits[str(args[1]).removeprefix(BASE)] = kwargs["timeout"].total
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(session, "_request", record)
+    aioclient_mock.get(f"{BASE}/v1/llm", json={**LLM_STATE, "budget_seconds": 30})
+    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Oui.", "changed": False})
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    await _converse(hass, "message")
+    phone, _ = add_phone(hass, "A")
+    choose_phones(hass, mock_config_entry, phone)
+    await hass.async_block_till_done()
+    hass.bus.async_fire("lia_inbox")
+    await hass.async_block_till_done()
+    assert (waits["/v1/conversation"], waits["/v1/inbox"]) == (90, 180)
 
 
 async def test_after_an_error_the_voice_assistant_stops_listening(

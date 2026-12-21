@@ -66,6 +66,7 @@ def test_without_claude_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
         "model": None,
         "default": "claude-opus-5-5",
         "models": [],
+        "budget_seconds": 90.0,
     }
     assert lia.put("/v1/llm", json={"model": None}, headers=auth).status_code == 409
     reply = lia.post("/v1/conversation", json={"text": "salut"}, headers=auth).json()
@@ -139,8 +140,36 @@ def test_the_tools_of_a_review_are_named_by_commas(
         settings = Settings(ha_token=HA, servers=servers, server_tokens={"p": "T" * 32})
         return settings.review_tools
 
-    assert review_tools() == frozenset({"moodle_deadlines"})
+    assert review_tools() == frozenset()  # none by default: each home lists its own
     monkeypatch.setenv("LIA_REVIEW_TOOLS", "moodle_deadlines, moodle_grades,")
     assert review_tools() == {"moodle_deadlines", "moodle_grades"}
     monkeypatch.setenv("LIA_REVIEW_TOOLS", "")
     assert review_tools() == frozenset()
+
+
+def test_the_settings_of_a_home_and_their_bounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def settings() -> Settings:
+        servers = {"p": "http://p/mcp"}
+        return Settings(ha_token=HA, servers=servers, server_tokens={"p": "T" * 32})
+
+    default = settings()
+    assert (default.assistant_name, default.system_prompt) == ("Lia", None)
+    assert (default.history_messages, default.retention_days) == (40, 30)
+    assert default.conversation_budget_seconds == 90.0
+    assert (default.llm_effort, default.llm_max_tokens) == ("medium", 16_000)
+    for name, low, refused in (
+        ("LIA_HISTORY_MESSAGES", "0", "-1"),
+        ("LIA_RETENTION_DAYS", "1", "0"),
+        ("LIA_CONVERSATION_BUDGET_SECONDS", "5.1", "5"),
+        ("LIA_LLM_MAX_TOKENS", "1", "0"),
+        ("LIA_LLM_EFFORT", "max", "extreme"),
+        ("LIA_ASSISTANT_NAME", "M", ""),
+    ):
+        monkeypatch.setenv(name, low)
+        settings()
+        monkeypatch.setenv(name, refused)
+        with pytest.raises(ValidationError, match=name.removeprefix("LIA_").lower()):
+            settings()
+        monkeypatch.delenv(name)

@@ -30,7 +30,7 @@ from .api import (
     LiaError,
     normalize_url,
 )
-from .const import CONF_LLM_MODEL, CONF_NOTIFY_DEVICES, DOMAIN, LOGGER
+from .const import CONF_LISTEN_AGAIN, CONF_LLM_MODEL, CONF_NOTIFY_DEVICES, DOMAIN, LOGGER
 
 USER_SCHEMA = vol.Schema(
     {
@@ -157,8 +157,9 @@ class LiaOptionsFlow(OptionsFlow):
                 errors = await _choose(client, model)
             if not errors:
                 devices = user_input.get(CONF_NOTIFY_DEVICES)
+                listen = {CONF_LISTEN_AGAIN: user_input.get(CONF_LISTEN_AGAIN, True)}
                 return self.async_create_entry(
-                    data={CONF_NOTIFY_DEVICES: devices} if devices else {}
+                    data=listen | ({CONF_NOTIFY_DEVICES: devices} if devices else {})
                 )
         selector = SelectSelector(
             SelectSelectorConfig(options=list(state["models"]), mode=SelectSelectorMode.DROPDOWN)
@@ -167,6 +168,7 @@ class LiaOptionsFlow(OptionsFlow):
             {
                 vol.Optional(CONF_NOTIFY_DEVICES): PHONES_SELECTOR,
                 vol.Optional(CONF_LLM_MODEL): selector,
+                vol.Optional(CONF_LISTEN_AGAIN, default=True): bool,
             }
         )
         current = {**entry.options, CONF_LLM_MODEL: state.get("model")}

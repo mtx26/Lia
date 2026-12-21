@@ -17,17 +17,19 @@ from lia.app import create_app
 from lia.config import Settings
 from lia.loop import LLMUnavailableError, ToolCall
 from lia.server import (
-    IDENTITY,
+    SERVICES,
     Outcome,
     ServerSession,
     ServerTurn,
     ServerUnavailableError,
     Tools,
+    identity,
     merge,
 )
 from tests.scripted import ScriptedChat, calls, says
 
 HA = "H" * 32
+IDENTITY = f"{identity('Lia')}\n\n{SERVICES}"
 
 
 def tool(name: str) -> dict[str, Any]:
@@ -89,7 +91,7 @@ class Plain:
         return Outcome({"ok": True, "by": "coach"}, changed=True, display=[block])
 
 
-def lia(tmp_path: Path, chat: ScriptedChat, sessions: dict[str, Any]) -> TestClient:
+def lia(tmp_path: Path, chat: ScriptedChat, sessions: dict[str, Any], **more: Any) -> TestClient:
     @asynccontextmanager
     async def connect(name: str, url: str, token: str, timeout: float) -> AsyncIterator[Any]:
         if name not in sessions:
@@ -102,6 +104,7 @@ def lia(tmp_path: Path, chat: ScriptedChat, sessions: dict[str, Any]) -> TestCli
         servers={name: f"http://{name}/mcp" for name in names},
         server_tokens={name: "T" * 32 for name in names},
         data_dir=tmp_path,
+        **more,
     )
     app = create_app(settings, claude=object(), server=connect, chat=chat)
     return TestClient(app, headers={"Authorization": f"Bearer {HA}"})
@@ -170,17 +173,36 @@ def test_a_plain_server_s_error_is_read_by_the_model() -> None:
     assert not outcome.changed and outcome.display == []
 
 
+def test_the_assistant_s_name_or_its_own_prompt(tmp_path: Path) -> None:
+    """Another home names its assistant, or writes who it is (from a file too); how Lia works
+    with the services stays."""
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_text("You are Max, the family's assistant.\n", encoding="utf-8")
+    for more, who in (
+        ({"assistant_name": "Max"}, identity("Max")),
+        ({"system_prompt": "Tu es Max."}, "Tu es Max."),
+        ({"system_prompt_file": prompt}, "You are Max, the family's assistant."),
+        ({"system_prompt": " "}, identity("Lia")),
+    ):
+        chat = ScriptedChat(says("Bonjour."))
+        say(lia(tmp_path, chat, {"planner": Lead()}, **more), "Salut")
+        assert chat.tools is not None
+        assert chat.tools.instructions.startswith(f"{who}\n\n{SERVICES}\n\n")
+    with pytest.raises(ValueError, match="only one"):
+        lia(tmp_path, ScriptedChat(), {}, system_prompt="A", system_prompt_file=prompt)
+
+
 def test_one_server_s_instructions_and_tools_are_given_as_they_are() -> None:
     """One server (Tempo alone): the model reads what it serves, after Lia's identity."""
     alone = Tools("Consigne.", [tool("plan"), tool("free")], frozenset({"free"}), leads=True)
-    merged = merge({"planner": alone}, [])
+    merged = merge({"planner": alone}, [], identity("Lia"))
     assert merged == Tools(f"{IDENTITY}\n\nConsigne.", alone.tools, alone.first)
 
 
 def test_a_tool_left_out_by_a_name_collision_is_not_run_first() -> None:
     planner = Tools("P.", [tool("plan")], frozenset())
     coach = Tools("C.", [tool("plan"), tool("session")], frozenset({"plan", "session"}))
-    merged = merge({"planner": planner, "coach": coach}, [])
+    merged = merge({"planner": planner, "coach": coach}, [], "Tu es Lia.")
     assert [t["name"] for t in merged.tools] == ["plan", "session"]
     assert merged.first == frozenset({"session"})  # "plan" is the planner's, not run first
 
