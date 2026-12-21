@@ -168,10 +168,16 @@ class ServerSession:
 
     def __init__(self, name: str, client: Client) -> None:
         self.name, self._name, self._client = name, name, client
+        self._writes: frozenset[str] = frozenset()
+        """Tools the server marks as not read-only (``readOnlyHint: false``), as Home Assistant
+        does without knowing ``lia/changed``: a call that succeeds on one changed something."""
 
     async def tools(self) -> Tools:
         listed = (await self._client.list_tools()).tools
         served = [tool for tool in listed if not (tool.meta or {}).get(PROTOCOL)]
+        self._writes = frozenset(
+            t.name for t in served if t.annotations and t.annotations.read_only_hint is False
+        )
 
         def marked(mark: str) -> frozenset[str]:
             return frozenset(t.name for t in served if (t.meta or {}).get(mark))
@@ -191,7 +197,8 @@ class ServerSession:
 
     async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
         """A plain call (a server that does not lead the turn): the outcome the model reads,
-        whether the server says it changed something, and its blocks to show."""
+        whether it changed something (the server says so, or the tool is marked as writing), and
+        its blocks to show."""
         try:
             result = await self._client.call_tool(name, arguments)
         except MCPError as exc:
@@ -201,7 +208,7 @@ class ServerSession:
         meta = result.meta or {}
         return Outcome(
             dict(result.structured_content or {"ok": True, "text": _text(result)}),
-            changed=bool(meta.get(CHANGED)),
+            changed=bool(meta.get(CHANGED)) or name in self._writes,
             display=list(meta.get(DISPLAY) or []),
             notify=list(meta.get(NOTIFY) or []),
         )

@@ -56,7 +56,9 @@ Marks are `_meta` keys. On a tool they describe it. On a result they report on t
 | `lia/display` | result | Blocks to show beside the text ([api.md](api.md)). |
 | `lia/notify` | result | Notifications to send ([api.md](api.md)). |
 
-The tools of non-leading servers are plain calls. They carry no user.
+The tools of non-leading servers are plain calls. They carry no user. A plain call changed
+something when its result says so (`lia/changed`), or when it succeeds on a tool its server
+marks `readOnlyHint: false`, as Home Assistant does.
 
 ## Loop
 
