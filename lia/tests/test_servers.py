@@ -6,12 +6,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from mcp import MCPError
 
 from lia.app import create_app
 from lia.config import Settings
-from lia.loop import ToolCall
+from lia.loop import LLMUnavailableError, ToolCall
 from lia.server import IDENTITY, Outcome, ServerSession, ServerUnavailableError, Tools, merge
 from tests.scripted import ScriptedChat, calls, says
 
@@ -225,3 +226,31 @@ def test_the_notifications_of_the_turn_are_in_the_reply(tmp_path: Path) -> None:
     reply = say(lia(tmp_path, chat, sessions), "Rappelle-moi de partir")
     assert reply["notify"] == [mine, theirs]
     assert "notify" not in say(lia(tmp_path, ScriptedChat(says("Rien.")), {"coach": Plain()}), "?")
+
+
+@pytest.mark.parametrize(
+    ("step", "changed"),
+    [(calls(("session", {})), True), (calls(("plan", {})), False)],
+    ids=["after-a-plain-change", "leading-server-only"],
+)
+def test_an_outage_tells_what_a_plain_call_already_changed(
+    tmp_path: Path, step: Any, changed: bool
+) -> None:
+    """Claude fails after the model's first calls. The leading server keeps nothing of its
+    unfinished turn, but a plain call's change is done (coachbox imported sessions into Tempo):
+    the reply must not say that nothing changed, and keeps the servers and notifications of the
+    turn. The error stays: Home Assistant shows a question again on it."""
+    note = {"message": "Séance importée", "sujet": "coach"}
+
+    class Importing(Plain):
+        async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
+            return Outcome({"ok": True}, changed=True, notify=[note])
+
+    chat = ScriptedChat(step, LLMUnavailableError("erreur LLM 529"))
+    reply = say(lia(tmp_path, chat, {"planner": Lead(), "coach": Importing()}), "Relis mes mails")
+    assert reply["error"] == "llm_unavailable" and reply["status"] == "interrupted"
+    assert "erreur LLM 529" in reply["reply"]
+    assert reply["changed"] is changed
+    assert ("Rien n'a été modifié" in reply["reply"]) is not changed
+    assert reply.get("servers") == (["planner", "coach"] if changed else None)
+    assert reply.get("notify") == ([note] if changed else None)

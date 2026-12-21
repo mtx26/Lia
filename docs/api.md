@@ -41,7 +41,7 @@ it is sent once.
 
 | Case | Response |
 |---|---|
-| Claude unavailable | `200`, `status: interrupted`, `error: llm_unavailable`. The reply says so. Nothing changed. |
+| Claude unavailable | `200`, `status: interrupted`, `error: llm_unavailable`. The reply says so. Nothing changed, unless a plain server's call did before: then `changed` is `true` and the reply has the turn's `servers` and `notify`. |
 | Idempotency key reused for another message | `409`. |
 | No server reachable | `503`. |
 

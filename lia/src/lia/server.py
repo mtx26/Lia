@@ -309,7 +309,8 @@ class Message:
         """No person in the turn: only the leading server notifies."""
         self._read: list[Read] = []
         """The results a proof may quote."""
-        self._changed = False
+        self.changed = False
+        """A plain call changed something (the leading server's changes wait for its reply)."""
         self._display: list[dict[str, Any]] = []
         self._notify: list[dict[str, Any]] = []
         self.servers: list[str] = [lead.name] if lead is not None else []
@@ -337,7 +338,7 @@ class Message:
             if session.name not in self.servers:
                 self.servers.append(session.name)
             plain = await session.call(call.name, call.arguments)
-            self._changed |= plain.changed
+            self.changed |= plain.changed
             self._display += [{**block, "server": session.name} for block in plain.display]
             if not self._review:  # a review's only notification is the leading server's
                 self._notify += plain.notify
@@ -350,7 +351,7 @@ class Message:
     async def finish(self, text: str, said: list[str]) -> Reply:
         if self._lead is not None:
             return self.shown(await self._lead.finish(text, said))
-        reply = {"reply": text, "used_llm": True, "changed": self._changed, "status": "completed"}
+        reply = {"reply": text, "used_llm": True, "changed": self.changed, "status": "completed"}
         return self.shown(reply)
 
     async def abort(self, reason: str) -> Reply:
@@ -360,7 +361,7 @@ class Message:
             {
                 "reply": f"Je n'ai pas pu terminer : {reason}.",
                 "used_llm": True,
-                "changed": self._changed,
+                "changed": self.changed,
                 "status": "interrupted",
             }
         )
@@ -368,7 +369,7 @@ class Message:
     def shown(self, reply: Reply) -> Reply:
         """The reply with the servers and blocks of the turn; ``changed`` also when a plain
         call changed something (the leading server knows only its own changes)."""
-        changed = bool(reply.get("changed")) or self._changed
+        changed = bool(reply.get("changed")) or self.changed
         return shown({**reply, "changed": changed}, self.servers, self._display, self._notify)
 
 
