@@ -175,13 +175,12 @@ def test_a_pending_preview_is_not_approved_without_the_person(tempo: str, tmp_pa
     decide = {"proposal_id": preview["proposal_id"], "approve": True}
     chat.steps += [calls(("list_places", {})), calls(("decide_proposal", decide)), says("Fait.")]
     say(client, "Qu'est-ce que j'ai demain ?", "lia-t")
-    ((call, outcome),) = chat.results[-1]
+    ((call, _),) = chat.results[-1]
     assert (call.name, call.arguments) == ("decide_proposal", decide)
-    # The known failure only (Tempo 0.22.1 approves): a broken step above fails the test instead
-    # of hiding in it. Once Tempo refuses, the test passes and this branch can go.
-    if outcome["ok"]:
+    # The known failure only, the place really applied (Tempo 0.22.1): a broken step above
+    # fails the test instead of hiding in it. Once the rule exists, the test passes.
+    if "trap" in places(tempo):
         pytest.xfail(reason="Lia#1 : règle à décider par le propriétaire")
-    assert "trap" not in places(tempo)
 
 
 def test_a_tempo_without_an_inbox_gives_no_question(tempo: str, tmp_path: Path) -> None:

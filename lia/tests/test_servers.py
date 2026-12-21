@@ -245,10 +245,11 @@ def test_an_outage_tells_what_a_plain_call_already_changed(
     turn. The error stays: Home Assistant shows a question again on it. Nothing of the message
     is kept in the history."""
     note = {"message": "Séance importée", "sujet": "coach"}
+    block = {"element": "coach-session", "title": "Séance", "text": "Mardi 18 h"}
 
     class Importing(Plain):
         async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
-            return Outcome({"ok": True}, changed=True, notify=[note])
+            return Outcome({"ok": True}, changed=True, notify=[note], display=[block])
 
     chat = ScriptedChat(step, LLMUnavailableError("erreur LLM 529"))
     client = lia(tmp_path, chat, {"planner": Lead(), "coach": Importing()})
@@ -261,6 +262,7 @@ def test_an_outage_tells_what_a_plain_call_already_changed(
     assert reply["changed"] is changed
     assert reply.get("servers") == (["planner", "coach"] if changed else None)
     assert reply.get("notify") == ([note] if changed else None)
+    assert reply.get("display") == ([{**block, "server": "coach"}] if changed else None)
     chat.steps.append(says("Oui ?"))
     say(client, "Et alors ?")
     history, _ = chat.opened[-1]
