@@ -421,7 +421,7 @@ wheels = [
 
 [[package]]
 name = "lia"
-version = "0.3.2"
+version = "0.5.0"
 source = { editable = "." }
 default-groups = ["dev", "tempo"]
 dependencies = [
