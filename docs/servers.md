@@ -32,9 +32,11 @@ in the conversation where it was asked.
 `said` lists the earlier messages given to the model. Tempo 0.22 needs it to avoid repeating its
 open question. Tempo 0.23 ignores it.
 
-Every model call to a leading server's tool carries `_meta` `lia/turn` (the turn) and
-`lia/calls` (the number of calls in the model's answer). The result that ends the turn carries
-`lia/reply`.
+Every model call to a leading server's tool carries `_meta` `lia/turn` (the turn),
+`lia/calls` (the number of calls in the model's answer) and `lia/answer` (that answer's number in
+the turn, from 1). The leading server sees only its own calls: `lia/answer` tells it that the
+model has already read other servers' results, so Tempo can refuse a decision that does not come
+first (mtx26/Tempo#44). The result that ends the turn carries `lia/reply`.
 
 Without a leading server, Lia writes the reply: the model's text.
 

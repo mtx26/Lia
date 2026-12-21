@@ -1,9 +1,11 @@
 """Several MCP servers in one message (no network, no Claude): the leading server's turn, the
 plain tools of the others, a server out of reach."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,7 +16,15 @@ from mcp.server.lowlevel import Server
 from lia.app import create_app
 from lia.config import Settings
 from lia.loop import LLMUnavailableError, ToolCall
-from lia.server import IDENTITY, Outcome, ServerSession, ServerUnavailableError, Tools, merge
+from lia.server import (
+    IDENTITY,
+    Outcome,
+    ServerSession,
+    ServerTurn,
+    ServerUnavailableError,
+    Tools,
+    merge,
+)
 from tests.scripted import ScriptedChat, calls, says
 
 HA = "H" * 32
@@ -37,7 +47,7 @@ class LeadTurn:
     def ended(self) -> bool:
         return False
 
-    async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+    async def act(self, call: ToolCall, calls: int, answer: int) -> dict[str, Any]:
         self.acted.append(call.name)
         return {"ok": True, "by": "planner"}
 
@@ -306,3 +316,19 @@ def test_a_call_to_a_tool_marked_as_writing_changed_something(
             return await session.call("HassTurnOn", {"name": "Lampe"})
 
     assert asyncio.run(run()).changed is changed
+
+
+def test_the_leading_server_reads_the_answer_of_each_call() -> None:
+    class Client:
+        def __init__(self) -> None:
+            self.metas: list[dict[str, Any]] = []
+
+        async def call_tool(self, name: str, arguments: dict[str, Any], meta: Any) -> Any:
+            self.metas.append(dict(meta))
+            more = {"lia/turn": {"n": len(self.metas)}}
+            return SimpleNamespace(is_error=False, meta=more, structured_content={"ok": True})
+
+    client = Client()
+    turn = ServerTurn("planner", client, "p", {"n": 0}, frozenset({"list_places"}))  # type: ignore[arg-type]
+    asyncio.run(turn.act(ToolCall("1", "list_places", {}), 2, 3))
+    assert client.metas == [{"lia/turn": {"n": 0}, "lia/calls": 2, "lia/answer": 3}]

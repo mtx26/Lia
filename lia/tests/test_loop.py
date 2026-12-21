@@ -21,6 +21,7 @@ class MemoryTurn:
 
     def __init__(self, ends: str = "") -> None:
         self.asked: list[tuple[str, Any]] = []
+        self.answers: list[int] = []
         self.ends = ends
         self.done = False
 
@@ -30,8 +31,9 @@ class MemoryTurn:
     def ended(self) -> bool:
         return self.done
 
-    async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+    async def act(self, call: ToolCall, calls: int, answer: int) -> dict[str, Any]:
         self.asked.append((call.name, calls))
+        self.answers.append(answer)
         if call.name == self.ends:
             self.done = True
             return {"reply": "en pause", "status": "clarification"}
@@ -110,3 +112,13 @@ def test_a_refusal_or_an_outage_leaves_the_turn_unfinished() -> None:
         with pytest.raises(LLMUnavailableError):
             run(ScriptedChat(step), turn)
         assert turn.asked == []
+
+
+def test_each_call_knows_its_answer_in_the_turn() -> None:
+    # Tempo refuses a decision that does not come in the model's first answer (Tempo#44).
+    chat = ScriptedChat(
+        calls(("list_places", {})), calls(("decide_proposal", {}), ("get_agenda", {})), says("ok")
+    )
+    turn = MemoryTurn()
+    run(chat, turn)
+    assert turn.answers == [1, 2, 2]
