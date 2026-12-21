@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from aiohttp import ServerDisconnectedError
 from homeassistant.components import conversation
 from homeassistant.core import Context, HomeAssistant
@@ -16,6 +17,8 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.lia.const import CONF_NOTIFY_SERVICE
 
 from .conftest import BASE, calls
 
@@ -209,31 +212,99 @@ async def test_the_person_speaking_is_sent(
     assert sent[2] == {"text": "message", "user_id": "u2"}
 
 
-async def test_the_notifications_go_through_the_gateway_once(
+async def test_the_notifications_go_to_notify_notify_once_in_the_app_format(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """Lia's notifications are sent by ``script.notifier`` (the home's gateway), once each; a
-    malformed one is skipped, an unknown urgency left to the gateway's default."""
-    sent = async_mock_service(hass, "script", "notifier")
+    """No service chosen: ``notify.notify``, once each, in the Companion App's format. The
+    subject is the ``group`` and the ``tag`` unless the server gives them (as the home's former
+    gateway did: a ``tag`` keeps replacing the previous notification of its subject); the rest of
+    ``data`` goes as it is; a malformed entry is skipped."""
+    sent = async_mock_service(hass, "notify", "notify")
     note = {"title": "Rappel", "message": "Pars à 7 h 40", "sujet": "routine", "urgence": "info"}
+    live = {
+        "message": "Séance déplacée",
+        "sujet": "tempo",
+        "urgence": "urgent",
+        "data": {
+            "tag": "tempo_live",
+            "group": "tempo-live",
+            "url": "/lia",
+            "push": {"sound": "default", "interruption-level": "critical"},
+            "actions": [{"action": "URI", "title": "Voir", "uri": "/tempo"}],
+        },
+    }
     answer = {
         "reply": "Rappel noté.",
         "servers": ["planner"],
-        "notify": [note, {"message": "sans sujet"}, {**note, "urgence": "fort", "data": "x"}],
+        "notify": [note, {"message": "sans sujet"}, {**note, "data": "x"}, live],
     }
     aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
     await _converse(hass, "Rappelle-moi de partir")
     await hass.async_block_till_done()
+    routine = {"group": "routine", "tag": "routine", "push": {"interruption-level": "passive"}}
     assert [call.data for call in sent] == [
-        note,
-        {"title": "Rappel", "message": "Pars à 7 h 40", "sujet": "routine"},
+        {"title": "Rappel", "message": "Pars à 7 h 40", "data": routine},
+        {"title": "Rappel", "message": "Pars à 7 h 40", "data": routine},
+        {
+            "message": "Séance déplacée",
+            "data": live["data"]
+            | {"push": {"sound": "default", "interruption-level": "time-sensitive"}},
+        },
     ]
 
 
-async def test_without_the_gateway_the_reply_is_still_spoken(
+@pytest.mark.parametrize(
+    ("urgence", "level"),
+    [
+        ("info", "passive"),
+        ("important", "active"),
+        ("urgent", "time-sensitive"),
+        (None, "active"),
+        ("fort", "active"),
+    ],
+)
+async def test_the_urgency_becomes_the_interruption_level(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    urgence: str | None,
+    level: str,
+) -> None:
+    """The daytime levels of the home's former gateway; none or an unknown one is
+    ``important``, its default. Night is the chosen notify service's business, never Lia's."""
+    sent = async_mock_service(hass, "notify", "notify")
+    note = {"message": "Pars", "sujet": "routine"} | ({"urgence": urgence} if urgence else {})
+    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Noté.", "notify": [note]})
+    await _converse(hass, "Rappelle-moi")
+    assert [call.data["data"]["push"] for call in sent] == [{"interruption-level": level}]
+
+
+async def test_the_chosen_notify_service_gets_them(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """No ``script.notifier``: the notification is lost (logged), never the reply."""
+    """The integration's option, read at each sending: no reload after choosing it."""
+    default = async_mock_service(hass, "notify", "notify")
+    chosen = async_mock_service(hass, "notify", "intermediary")
+    hass.config_entries.async_update_entry(
+        init_integration, options={CONF_NOTIFY_SERVICE: "notify.intermediary"}
+    )
+    answer = {"reply": "Noté.", "notify": [{"message": "Pars", "sujet": "routine"}]}
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
+    await _converse(hass, "Rappelle-moi")
+    assert (len(default), len(chosen)) == (0, 1)
+
+
+@pytest.mark.parametrize("refusing", [False, True], ids=["missing", "refuses the format"])
+async def test_without_a_working_notify_service_the_reply_is_still_spoken(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    refusing: bool,
+) -> None:
+    """No ``notify.notify``, or one that refuses ``data`` (as ``notify.send_message`` does):
+    the notification is lost (logged), never the reply."""
+    if refusing:
+        async_mock_service(hass, "notify", "notify", schema=vol.Schema({"message": str}))
     answer = {"reply": "Rappel noté.", "notify": [{"message": "Pars", "sujet": "routine"}]}
     aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
     response = await _converse(hass, "Rappelle-moi")

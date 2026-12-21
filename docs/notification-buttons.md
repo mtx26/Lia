@@ -14,7 +14,8 @@ One call runs at a time. Events during a call cause exactly one more call after 
 waits up to 300 s: the notifications exist only in its response. If Lia fails, nothing is sent
 and the questions wait in the servers for the next event.
 
-Each entry of the response goes through `script.notifier` unchanged, except its buttons (below).
+Each entry of the response is sent to the notify service as written, except its buttons (below).
+The format sent is in [home-assistant.md](home-assistant.md#notifications).
 
 ## Buttons
 

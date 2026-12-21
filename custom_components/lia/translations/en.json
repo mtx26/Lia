@@ -38,11 +38,13 @@
     "step": {
       "init": {
         "title": "Lia",
-        "description": "Claude model used by Lia. Lia tests the model before using it.",
+        "description": "Where Lia sends its notifications, and the Claude model it uses. Lia tests the model before using it.",
         "data": {
+          "notify_service": "Notify service",
           "llm_model": "AI model"
         },
         "data_description": {
+          "notify_service": "The notify service that receives Lia's notifications in the Companion App's format (title, message, data with group, tag, push.interruption-level, actions). Empty: notify.notify. Choose a service that applies your home's rules (quiet nights, for example) if you have one.",
           "llm_model": "Claude models Lia's API key may use."
         }
       }
@@ -50,7 +52,8 @@
     "error": {
       "cannot_connect": "Cannot reach Lia.",
       "invalid_auth": "The token was rejected.",
-      "model_unavailable": "Lia's API key cannot use this model."
+      "model_unavailable": "Lia's API key cannot use this model.",
+      "invalid_notify_service": "Unknown notify service (expected notify.xxx)."
     },
     "abort": {
       "cannot_connect": "Cannot reach Lia.",

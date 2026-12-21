@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryState, ConfigFlowResult
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.lia.const import CONF_LLM_MODEL, DOMAIN
+from custom_components.lia.const import CONF_LLM_MODEL, CONF_NOTIFY_SERVICE, DOMAIN
 
 from .conftest import BASE, LLM_STATE, TOKEN, calls
 
@@ -76,14 +76,66 @@ async def test_a_rejected_token_starts_reauth(
 async def test_options_choose_the_model(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
+    """No notify service chosen: the field is empty and nothing is stored (Lia sends to
+    ``notify.notify``), even without that service."""
     aioclient_mock.put(f"{BASE}/v1/llm", json={**LLM_STATE, "model": "claude-sonnet-5-5"})
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
     assert result["step_id"] == "init"
+    assert result["data_schema"] is not None
+    (key,) = [k for k in result["data_schema"].schema if k == CONF_NOTIFY_SERVICE]
+    assert key.description is None
     done = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_LLM_MODEL: "claude-sonnet-5-5"}
     )
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert calls(aioclient_mock, "PUT", "/v1/llm")[0][2] == {"model": "claude-sonnet-5-5"}
+    assert init_integration.options == {}
+
+
+def _offered(result: ConfigFlowResult) -> list[str]:
+    schema = result["data_schema"]
+    assert schema is not None
+    (selector,) = [v for k, v in schema.schema.items() if k == CONF_NOTIFY_SERVICE]
+    return list(selector.config["options"])
+
+
+async def test_options_choose_the_notify_service(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """A choice among Home Assistant's ``notify`` services (another name can be typed); the
+    form shows the one chosen."""
+    for name in ("intermediary", "mobile_app_phone"):
+        async_mock_service(hass, "notify", name)
+    async_mock_service(hass, "script", "notifier")
+    result = await hass.config_entries.options.async_init(init_integration.entry_id)
+    assert _offered(result) == ["notify.intermediary", "notify.mobile_app_phone"]
+    done = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_NOTIFY_SERVICE: "notify.intermediary"}
+    )
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert init_integration.options == {CONF_NOTIFY_SERVICE: "notify.intermediary"}
+    assert calls(aioclient_mock, "PUT", "/v1/llm") == []
+    again = await hass.config_entries.options.async_init(init_integration.entry_id)
+    assert again["data_schema"] is not None
+    suggested = again["data_schema"].schema
+    (key,) = [k for k in suggested if k == CONF_NOTIFY_SERVICE]
+    assert key.description == {"suggested_value": "notify.intermediary"}
+
+
+@pytest.mark.parametrize("service", ["notify.absent", "script.notifier", "notify."])
+async def test_options_refuse_a_service_that_is_not_a_notify_service(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    service: str,
+) -> None:
+    async_mock_service(hass, "script", "notifier")
+    result = await hass.config_entries.options.async_init(init_integration.entry_id)
+    refused = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_NOTIFY_SERVICE: service}
+    )
+    assert refused["errors"] == {CONF_NOTIFY_SERVICE: "invalid_notify_service"}
+    assert init_integration.options == {}
 
 
 async def test_options_report_a_refused_model(

@@ -38,11 +38,13 @@
     "step": {
       "init": {
         "title": "Lia",
-        "description": "Modèle Claude utilisé par Lia. Lia teste le modèle avant de l'utiliser.",
+        "description": "Où Lia envoie ses notifications, et le modèle Claude utilisé. Lia teste le modèle avant de l'utiliser.",
         "data": {
+          "notify_service": "Service de notification",
           "llm_model": "Modèle d'IA"
         },
         "data_description": {
+          "notify_service": "Le service notify qui reçoit les notifications de Lia au format de l'app mobile (title, message, data avec group, tag, push.interruption-level, actions). Vide : notify.notify. Choisissez un service qui applique les règles de votre maison (nuits silencieuses, par exemple) si vous en avez un.",
           "llm_model": "Modèles Claude accessibles avec la clé API de Lia."
         }
       }
@@ -50,7 +52,8 @@
     "error": {
       "cannot_connect": "Lia est injoignable.",
       "invalid_auth": "Le jeton a été refusé.",
-      "model_unavailable": "Ce modèle n'est pas utilisable avec la clé API de Lia."
+      "model_unavailable": "Ce modèle n'est pas utilisable avec la clé API de Lia.",
+      "invalid_notify_service": "Service de notification inconnu (attendu : notify.xxx)."
     },
     "abort": {
       "cannot_connect": "Lia est injoignable.",

@@ -21,10 +21,13 @@ CONVERSATION_TIMEOUT_SECONDS: Final = 150
 """Lia stops starting model calls after 90 s; a long last call to a server and the final answer
 still fit: the user hears the real outcome."""
 
-NOTIFY_SCRIPT: Final = ("script", "notifier")
-"""The home's single notification gateway (a script of Home Assistant: ``title``, ``message``,
-``sujet``, ``urgence``, ``data``); it only delivers, Lia decides what to send."""
-URGENCES: Final = frozenset({"info", "important", "urgent"})
+CONF_NOTIFY_SERVICE: Final = "notify_service"
+DEFAULT_NOTIFY_SERVICE: Final = "notify.notify"
+"""Lia sends in the Companion App's format; a home that applies its own rules (night, for
+example) chooses its intermediary here."""
+LEVELS: Final = {"info": "passive", "important": "active", "urgent": "time-sensitive"}
+"""The servers' ``urgence`` as the iOS interruption level; none or an unknown one is
+``important``."""
 
 CARD_URL: Final = "/lia_static/lia-card.js"
 """Lia's card (custom:lia-card), loaded on every dashboard page."""

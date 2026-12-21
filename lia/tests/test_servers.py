@@ -216,7 +216,7 @@ def test_a_change_by_a_plain_server_is_in_the_reply(tmp_path: Path) -> None:
 
 def test_the_notifications_of_the_turn_are_in_the_reply(tmp_path: Path) -> None:
     """The leading server's notifications first, then those of a plain call (``lia/notify``):
-    Home Assistant sends them through its gateway."""
+    Home Assistant sends them to its notify service."""
     mine = {"message": "Pars à 7 h 40", "sujet": "routine", "urgence": "important"}
     theirs = {"message": "Séance mardi", "sujet": "coach"}
 

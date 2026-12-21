@@ -69,8 +69,8 @@ async def settle(hass: HomeAssistant) -> None:
 
 
 async def asked(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> list[ServiceCall]:
-    """The question reviewed and sent; the gateway's calls."""
-    sent = async_mock_service(hass, "script", "notifier")
+    """The question reviewed and sent; the calls of the notify service."""
+    sent = async_mock_service(hass, "notify", "notify")
     lia_answers(aioclient_mock, inbox={"notify": [QUESTION]})
     hass.bus.async_fire("lia_inbox")
     await settle(hass)
@@ -100,19 +100,22 @@ def told(aioclient_mock: AiohttpClientMocker) -> list[Any]:
 async def test_lia_inbox_sends_lia_s_notifications_with_their_buttons(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """The notification is the server's, as it is, through the gateway; only its buttons get
+    """The notification is the server's, in the Companion App's format; only its buttons get
     the actions that bring a press back to Lia's thread."""
     sent = await asked(hass, aioclient_mock)
     (call,) = calls(aioclient_mock, "POST", "/v1/inbox")
     assert call[3]["Authorization"] == f"Bearer {TOKEN}"
     (note,) = [c.data for c in sent]
     assert {k: v for k, v in note.items() if k != "data"} == {
-        k: v for k, v in QUESTION.items() if k != "data"
+        "title": QUESTION["title"],
+        "message": QUESTION["message"],
     }
     nonce = note["data"]["actions"][0]["action"].split("_")[1]
     assert len(nonce) == 8
     assert note["data"] == {
         "tag": THREAD,
+        "group": "questions",
+        "push": {"interruption-level": "passive"},
         "actions": [
             {"title": "Examen", "action": f"LIA_{nonce}_0_lia-tempo-q1"},
             {"title": "Cours normal", "action": f"LIA_{nonce}_1_lia-tempo-q1"},
@@ -171,7 +174,7 @@ async def test_lia_down_leaves_the_questions_for_the_next_event(
     init_integration: MockConfigEntry,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sent = async_mock_service(hass, "script", "notifier")
+    sent = async_mock_service(hass, "notify", "notify")
     lia_answers(aioclient_mock, inbox=503)
     hass.bus.async_fire("lia_inbox")
     await settle(hass)
@@ -196,7 +199,12 @@ async def test_a_button_is_said_to_lia_in_its_thread_and_the_answer_replaces_it(
     assert told(aioclient_mock) == [
         {"text": "Cours normal", "conversation_id": THREAD, "user_id": "u1"}
     ]
-    assert [c.data for c in sent[1:]] == [APPLIED]
+    assert [c.data for c in sent[1:]] == [
+        {
+            "message": APPLIED["message"],
+            "data": {"tag": THREAD, "group": "questions", "push": {"interruption-level": "active"}},
+        }
+    ]
     assert sent[1].context.user_id == "u1"
     assert [e.data["servers"] for e in events] == [["tempo"]]  # Tempo's integration refreshes
 
@@ -226,10 +234,10 @@ async def test_without_a_notification_for_the_thread_lia_s_reply_replaces_it(
     assert {k: v for k, v in note.data.items() if k != "data"} == {
         "title": "Lia",
         "message": "Quel cours ?",
-        "sujet": "questions",
-        "urgence": "info",
     }
     assert note.data["data"]["tag"] == THREAD and titles(note) == ["Répondre"]
+    assert note.data["data"]["group"] == "questions"
+    assert note.data["data"]["push"] == {"interruption-level": "passive"}
     lia_answers(aioclient_mock, conversation={"reply": "Noté.", "notify": [APPLIED]})
     await press(hass, button(note, "Répondre"), "Chimie")
     assert told(aioclient_mock)[0]["text"] == "Chimie"
@@ -283,6 +291,7 @@ async def test_a_press_lia_cannot_answer_brings_the_question_back(
         assert sent[-1].data["title"] == UNAVAILABLE
         assert sent[-1].data["message"] == QUESTION["message"]
         assert sent[-1].data["data"]["tag"] == THREAD
+        assert sent[-1].data["data"]["push"] == {"interruption-level": "passive"}
         assert titles(sent[-1]) == ["Examen", "Cours normal", "Répondre"]
     lia_answers(aioclient_mock, conversation={"reply": "Noté.", "notify": [APPLIED]})
     await press(hass, button(sent[-1], "Cours normal"))

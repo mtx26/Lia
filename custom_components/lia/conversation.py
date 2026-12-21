@@ -6,7 +6,7 @@ it speaks Lia's ``reply`` or a generic error message; raw error details and inte
 only logged. After each reply it fires ``lia_reply`` with the servers of the turn: the
 integration of each service acts on its own (refreshes its entities after a change, for
 example); this agent knows none of them. The notifications of the reply (``notify``) are
-delivered through ``script.notifier``, once: each reply is received once (the retry after a
+sent to the chosen notify service, once: each reply is received once (the retry after a
 dropped connection reads the reply the first attempt never delivered).
 """
 
@@ -70,6 +70,7 @@ class LiaConversationEntity(conversation.ConversationEntity):
 
     def __init__(self, entry: LiaConfigEntry) -> None:
         """Initialize the agent."""
+        self._entry = entry
         self._client: LiaApiClient = entry.runtime_data
         self._attr_unique_id = f"{entry.entry_id}_assistant"
         self._attr_device_info = DeviceInfo(
@@ -107,7 +108,7 @@ class LiaConversationEntity(conversation.ConversationEntity):
             return self._error(user_input, chat_log, texts["error"])
 
         summary = str(result.get("reply") or "").strip() or texts["not_understood"]
-        await deliver(self.hass, result, user_input.context)
+        await deliver(self.hass, self._entry, result, user_input.context)
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)
         )
