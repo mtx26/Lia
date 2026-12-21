@@ -86,6 +86,18 @@ def test_servers_each_with_its_token(tmp_path: Path) -> None:
         Settings(ha_token=HA, data_dir=tmp_path, servers={"planner": "http://planner/mcp"})
 
 
+def test_no_server_named_ha(tmp_path: Path) -> None:
+    """Its token would be read from lia_ha_token, Home Assistant's token to Lia: Lia would send
+    it to that server, and a refused token bans the address at Home Assistant."""
+    with pytest.raises(ValidationError, match="lia_ha_token"):
+        Settings(
+            ha_token=HA,
+            data_dir=tmp_path,
+            servers={"ha": "http://ha:8123/api/mcp/assist"},
+            server_tokens={"ha": "T" * 32},
+        )
+
+
 def test_the_conversations_of_each_person_for_the_card(tmp_path: Path) -> None:
     lia = client(tmp_path)
     auth = {"Authorization": f"Bearer {HA}"}

@@ -7,7 +7,7 @@ refuses to start when a required value is missing.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LIA_SERVERS` | required | The MCP servers, in order, as JSON: `{"tempo": "http://api:8000/mcp"}`. A name is a lowercase identifier. The first server that serves the turn tools leads a turn ([servers.md](servers.md)). |
+| `LIA_SERVERS` | required | The MCP servers, in order, as JSON: `{"tempo": "http://api:8000/mcp"}`. A name is a lowercase identifier, never `ha` (`lia_ha_token` is Home Assistant's token to Lia). The first server that serves the turn tools leads a turn ([servers.md](servers.md)). |
 | `LIA_CALL_TIMEOUT_SECONDS` | `120` | Longest single call to a server. A call may compute for a while, such as a re-plan. |
 | `LIA_REVIEW_TOOLS` | `moodle_deadlines` | Tools of the non-leading servers that a review may use, separated by commas. Empty: none. List only reads that import no untrusted text. Never coachbox's `check_mail`. |
 | `LIA_LLM_MODEL` | `claude-opus-5-5` | Claude model used until one is chosen in Home Assistant. |
@@ -36,3 +36,18 @@ secrets:
 `LIA_REVIEW_TOOLS` keeps its default here: reviews may call `moodle_deadlines` from moodlebox.
 
 Run one replica only. Lia allows one message at a time per person with a lock in memory.
+
+## Home Assistant's devices
+
+Home Assistant serves MCP itself (integration *Model Context Protocol Server*). Its Assist API
+controls the entities exposed to Assist: turn on or off, set a light, press a button, run an
+exposed script. Its tools never change Home Assistant's configuration: those belong to its
+« Home Assistant » API, for administrators only.
+
+| Setting | Value |
+|---|---|
+| Server | `"homeassistant": "http://<home assistant>:8123/api/mcp/assist"`. This path serves the write tools even when the integration's « Read only » option is on: that option applies to `/api/mcp` only. |
+| Token | `lia_homeassistant_token`: a long-lived token of a Home Assistant user of its own, not an administrator. Check it before deploying: with a login attempts threshold, Home Assistant bans an address after a few refused tokens. |
+| What Lia may command | The entities exposed to Assist (Settings → Voice assistants → Expose). Expose no camera, person or administration entity. |
+
+Keep these tools out of `LIA_REVIEW_TOOLS`: a review has no person who asked for them.

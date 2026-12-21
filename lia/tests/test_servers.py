@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from mcp import MCPError
+from mcp import Client, MCPError, types
+from mcp.server.lowlevel import Server
 
 from lia.app import create_app
 from lia.config import Settings
@@ -267,3 +268,41 @@ def test_an_outage_tells_what_a_plain_call_already_changed(
     say(client, "Et alors ?")
     history, _ = chat.opened[-1]
     assert history == []
+
+
+@pytest.mark.parametrize(
+    ("annotations", "error", "changed"),
+    [
+        (types.ToolAnnotations(read_only_hint=False), False, True),
+        (types.ToolAnnotations(read_only_hint=False), True, False),
+        (types.ToolAnnotations(read_only_hint=True), False, False),
+        (None, False, False),
+    ],
+    ids=["writes", "writes-refused", "reads", "says-nothing"],
+)
+def test_a_call_to_a_tool_marked_as_writing_changed_something(
+    annotations: types.ToolAnnotations | None, error: bool, changed: bool
+) -> None:
+    """Home Assistant's Assist API (intent__HassTurnOn...) knows nothing of ``lia/changed``: it
+    marks each tool read-only or not. A call that succeeds on a tool marked as writing changed
+    something; a refused one did not. A server that marks nothing keeps ``lia/changed`` alone."""
+    import asyncio
+
+    async def list_tools(_: Any, __: Any) -> types.ListToolsResult:
+        listed = types.Tool(
+            name="HassTurnOn", inputSchema={"type": "object"}, annotations=annotations
+        )
+        return types.ListToolsResult(tools=[listed])
+
+    async def call_tool(_: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        text = types.TextContent(type="text", text="no match" if error else "action_done")
+        return types.CallToolResult(content=[text], isError=error)
+
+    async def run() -> Outcome:
+        server = Server("ha", on_list_tools=list_tools, on_call_tool=call_tool)
+        async with Client(server) as client:
+            session = ServerSession("homeassistant", client)
+            await session.tools()
+            return await session.call("HassTurnOn", {"name": "Lampe"})
+
+    assert asyncio.run(run()).changed is changed

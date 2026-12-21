@@ -52,6 +52,8 @@ class Settings(BaseSettings):
         for name in self.servers:
             if not name.isidentifier() or not name.islower():
                 raise ValueError(f"LIA_SERVERS: invalid server name {name!r}")
+            if name == "ha":  # lia_ha_token is Home Assistant's token to Lia, never sent away
+                raise ValueError("LIA_SERVERS: no server named 'ha' (lia_ha_token is HA's token)")
             secret = DOCKER_SECRETS_DIR / f"lia_{name}_token"
             if name not in self.server_tokens and secret.is_file():
                 self.server_tokens[name] = SecretStr(secret.read_text(encoding="utf-8").strip())
