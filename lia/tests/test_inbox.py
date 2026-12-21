@@ -475,14 +475,15 @@ def test_a_button_is_applied_by_tempo_without_the_model(
 
 
 def test_each_person_reaches_tempo_as_themselves(tmp_path: Path) -> None:
-    """A person's message goes to Tempo with their Home Assistant user; the anonymous voice
-    without one (Tempo's default user): a pending request is never another person's."""
+    """Each person's message goes to Tempo with their own Home Assistant user; the anonymous
+    voice without one (Tempo's default user): a pending request is never another person's."""
     tempo = FakeTempo([EXAM])
-    client = lia(tmp_path, ScriptedChat(says("Salut.")), tempo)
+    client = lia(tmp_path, ScriptedChat(says("Salut."), says("Salut.")), tempo)
     client.post("/v1/conversation", json=PRESS)
+    client.post("/v1/conversation", json={"text": "Salut", "user_id": "u2"})
     client.post("/v1/conversation", json={"text": "Salut"})
-    pressed, anonymous = (arguments for name, arguments in tempo.calls if name == "start_turn")
-    assert pressed["user_id"] == "u1"
+    first, second, anonymous = (args for name, args in tempo.calls if name == "start_turn")
+    assert (first["user_id"], second["user_id"]) == ("u1", "u2")
     assert "user_id" not in anonymous
 
 

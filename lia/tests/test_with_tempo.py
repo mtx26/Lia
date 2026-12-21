@@ -163,11 +163,6 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert [m["content"] for m in history][-2:] == ["oui", done["reply"]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Lia#1: Tempo applies a pending preview the model approves after a read, without the "
-    "person's agreement; the rule is Tempo's, still to decide",
-)
 def test_a_pending_preview_is_not_approved_without_the_person(tempo: str, tmp_path: Path) -> None:
     """A text read during the turn (an agenda title, a coach's e-mail) tells the model to accept
     the preview waiting in the conversation. The person's message agrees to nothing: the preview
@@ -180,7 +175,12 @@ def test_a_pending_preview_is_not_approved_without_the_person(tempo: str, tmp_pa
     decide = {"proposal_id": preview["proposal_id"], "approve": True}
     chat.steps += [calls(("list_places", {})), calls(("decide_proposal", decide)), says("Fait.")]
     say(client, "Qu'est-ce que j'ai demain ?", "lia-t")
-    assert chat.results[-1][0][1]["ok"] is False
+    ((call, outcome),) = chat.results[-1]
+    assert (call.name, call.arguments) == ("decide_proposal", decide)
+    # The known failure only (Tempo 0.22.1 approves): a broken step above fails the test instead
+    # of hiding in it. Once Tempo refuses, the test passes and this branch can go.
+    if outcome["ok"]:
+        pytest.xfail(reason="Lia#1 : règle à décider par le propriétaire")
     assert "trap" not in places(tempo)
 
 

@@ -229,17 +229,21 @@ def test_the_notifications_of_the_turn_are_in_the_reply(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("step", "changed"),
-    [(calls(("session", {})), True), (calls(("plan", {})), False)],
+    ("step", "changed", "done"),
+    [
+        (calls(("session", {})), True, "Une partie de la demande a déjà été faite"),
+        (calls(("plan", {})), False, "Rien n'a été modifié"),
+    ],
     ids=["after-a-plain-change", "leading-server-only"],
 )
 def test_an_outage_tells_what_a_plain_call_already_changed(
-    tmp_path: Path, step: Any, changed: bool
+    tmp_path: Path, step: Any, changed: bool, done: str
 ) -> None:
     """Claude fails after the model's first calls. The leading server keeps nothing of its
     unfinished turn, but a plain call's change is done (coachbox imported sessions into Tempo):
     the reply must not say that nothing changed, and keeps the servers and notifications of the
-    turn. The error stays: Home Assistant shows a question again on it."""
+    turn. The error stays: Home Assistant shows a question again on it. Nothing of the message
+    is kept in the history."""
     note = {"message": "Séance importée", "sujet": "coach"}
 
     class Importing(Plain):
@@ -247,10 +251,17 @@ def test_an_outage_tells_what_a_plain_call_already_changed(
             return Outcome({"ok": True}, changed=True, notify=[note])
 
     chat = ScriptedChat(step, LLMUnavailableError("erreur LLM 529"))
-    reply = say(lia(tmp_path, chat, {"planner": Lead(), "coach": Importing()}), "Relis mes mails")
+    client = lia(tmp_path, chat, {"planner": Lead(), "coach": Importing()})
+    reply = say(client, "Relis mes mails")
     assert reply["error"] == "llm_unavailable" and reply["status"] == "interrupted"
-    assert "erreur LLM 529" in reply["reply"]
+    assert reply["reply"] == (
+        f"Je ne peux pas traiter la demande pour l'instant : erreur LLM 529. {done} ; "
+        "réessayez dans un moment."
+    )
     assert reply["changed"] is changed
-    assert ("Rien n'a été modifié" in reply["reply"]) is not changed
     assert reply.get("servers") == (["planner", "coach"] if changed else None)
     assert reply.get("notify") == ([note] if changed else None)
+    chat.steps.append(says("Oui ?"))
+    say(client, "Et alors ?")
+    history, _ = chat.opened[-1]
+    assert history == []
