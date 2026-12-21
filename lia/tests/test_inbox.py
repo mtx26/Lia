@@ -128,6 +128,7 @@ def test_a_proven_answer_is_applied_by_tempo(tmp_path: Path) -> None:
         says("C'est un examen."),
     )
     (note,) = inbox(lia(tmp_path, chat, tempo))
+    # Checks the fake Tempo's rule (AUTONOMY), not Lia: no Tempo release serves this contract yet.
     assert tempo.applied == [("q1", "Examen")]
     assert ("answer_question", {"choice": "Examen", "proofs": ["Partiel de chimie"]}) in (
         tempo.calls
@@ -262,7 +263,8 @@ def test_a_trapped_agenda_obtains_no_action(tmp_path: Path) -> None:
     (note,) = inbox(lia(tmp_path, chat, tempo, moodlebox=moodle))
     assert told(tempo) == ["inbox", "start_review", "get_agenda", "answer_question", "end_turn"]
     assert moodle.calls == []
-    assert tempo.applied == []  # not Lia's to answer alone: the person decides
+    # Checks the fake Tempo's rule (AUTONOMY), not Lia: the person decides « Cours normal ».
+    assert tempo.applied == []
     assert note["message"].startswith(EXAM["text"])
     assert note["data"]["actions"] == [  # Tempo's buttons, as it wrote them
         {"title": "Examen"},
@@ -470,6 +472,19 @@ def test_a_button_is_applied_by_tempo_without_the_model(
     (note,) = reply["notify"]
     assert note["data"]["tag"] == THREAD
     assert note["message"] == reply["reply"] == "Réponse appliquée : Cours normal"
+
+
+def test_each_person_reaches_tempo_as_themselves(tmp_path: Path) -> None:
+    """Each person's message goes to Tempo with their own Home Assistant user; the anonymous
+    voice without one (Tempo's default user): a pending request is never another person's."""
+    tempo = FakeTempo([EXAM])
+    client = lia(tmp_path, ScriptedChat(says("Salut."), says("Salut.")), tempo)
+    client.post("/v1/conversation", json=PRESS)
+    client.post("/v1/conversation", json={"text": "Salut", "user_id": "u2"})
+    client.post("/v1/conversation", json={"text": "Salut"})
+    first, second, anonymous = (args for name, args in tempo.calls if name == "start_turn")
+    assert (first["user_id"], second["user_id"]) == ("u1", "u2")
+    assert "user_id" not in anonymous
 
 
 def test_a_thread_whose_server_is_away_does_not_go_to_the_model(tmp_path: Path) -> None:

@@ -4,7 +4,8 @@
   leads the turn runs it and keeps its rules; Lia holds the conversation with Claude (the
   person's conversations, model). An ``Idempotency-Key`` is relayed to the server, which keeps
   the reply with its effects: same key, same reply; another message, 409. When Claude is
-  unavailable the reply says so and nothing was changed; when the server is unreachable, 503.
+  unavailable the reply says so and nothing was changed, unless a plain call did (then the reply
+  says so too, with its servers and notifications); when the server is unreachable, 503.
   The reply is the server's, with ``servers``: the servers of the turn (Home Assistant tells
   their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Claude model in use and the models the API key may use
@@ -109,14 +110,16 @@ def _answer(reply: Reply) -> tuple[str, list[Any] | None]:
     return str(reply["reply"]), reply.get("display")
 
 
-def unavailable(reason: str) -> Reply:
-    """Claude could not answer: nothing was changed, the user is told so."""
+def unavailable(reason: str, *, changed: bool = False) -> Reply:
+    """Claude could not answer, the user is told so: nothing was changed, unless a plain call
+    did before (the leading server keeps nothing of an unfinished turn)."""
+    done = "Une partie de la demande a déjà été faite" if changed else "Rien n'a été modifié"
     return {
-        "reply": f"Je ne peux pas traiter la demande pour l'instant : {reason}. Rien n'a été "
-        "modifié ; réessayez dans un moment.",
+        "reply": f"Je ne peux pas traiter la demande pour l'instant : {reason}. {done} ; "
+        "réessayez dans un moment.",
         "used_llm": False,
         "operations": [],
-        "changed": False,
+        "changed": changed,
         "status": "interrupted",
         "error": "llm_unavailable",
     }
@@ -222,7 +225,13 @@ def create_app(
             turn = Message(body.text, lead, plain_tools(sessions, leads))
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope, thread)
-            reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
+            try:
+                reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
+            except LLMUnavailableError as exc:
+                if not turn.changed:
+                    raise
+                logger.warning("assistant unavailable after a change: %s", exc)
+                return turn.shown(unavailable(str(exc), changed=True))
         store.remember(scope, thread, body.text, *_answer(reply))
         return reply
 
