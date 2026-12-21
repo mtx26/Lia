@@ -115,7 +115,8 @@ async def test_after_each_reply_the_voice_assistant_listens_again(
 ) -> None:
     """Spoken to, the person can go on without the wake word, even when the reply asks nothing
     (Assist reopens the microphone only after a reply ending in « ? »)."""
-    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Dis-moi quoi.", "changed": False})
+    reply = {"reply": "Dis-moi quoi.", "changed": False}
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=reply)
     result = await conversation.async_converse(
         hass, "message", None, Context(), language="fr", agent_id=AGENT
     )
