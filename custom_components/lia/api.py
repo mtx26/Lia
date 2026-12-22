@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, cast
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -59,6 +60,8 @@ class LiaApiClient:
         self._token = token
         self.budget_seconds: float = BUDGET_SECONDS
         """Lia's budget of a message, read with the model: how long to wait for Lia."""
+        self.on_token_refused: Callable[[], None] | None = None
+        """Called on every refusal, whoever asked (a message, the questions, the card)."""
 
     async def llm(self) -> dict[str, Any]:
         """GET /v1/llm: LLM enabled, model in use, default and selectable models, budget."""
@@ -155,6 +158,8 @@ class LiaApiClient:
                 timeout=aiohttp.ClientTimeout(total=seconds),
             ) as resp:
                 if resp.status in (401, 403):
+                    if self.on_token_refused is not None:
+                        self.on_token_refused()
                     raise LiaAuthError("authentication rejected")
                 if resp.status >= 500:
                     raise LiaConnectionError(f"server error {resp.status}")

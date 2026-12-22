@@ -137,6 +137,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LiaConfigEntry) -> bool:
             translation_key="cannot_connect",
             translation_placeholders={"error": str(err)},
         ) from err
+    # Refused later: Home Assistant asks for the new token at once, not at its next start (one
+    # form, however many refusals).
+    client.on_token_refused = lambda: entry.async_start_reauth(hass)
     entry.runtime_data = client
     buttons = Buttons(hass)
     await buttons.async_load()

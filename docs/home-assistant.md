@@ -8,7 +8,7 @@ delivers Lia's notifications. HACS installs it from this repository's `vX.Y.Z` r
 | Step | Detail |
 |---|---|
 | Configuration | Lia's URL and token (`lia_ha_token`). Checked with `GET /v1/llm`. |
-| Token refused later | Home Assistant asks for it again. |
+| Token refused later | Home Assistant asks for it again, at the first call refused. |
 | Options | The phones to notify ([below](#notifications)), the Claude model (`PUT /v1/llm`) and listening again (`listen_again`, [below](#agent)). |
 
 No button, service or form changes a service's data. The conversation is the only way.
