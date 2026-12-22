@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
-from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from aiohttp import ClientError
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
-from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 import custom_components.lia as lia
@@ -68,24 +66,25 @@ async def test_the_card_reads_a_conversation(
     assert dict(second[1].query) == {"user_id": "ha-user", "conversation_id": "lia-a"}
 
 
+@pytest.mark.parametrize("command", ["lia/history", "lia/conversations"])
 @pytest.mark.parametrize("loaded", [True, False])
-async def test_the_card_gets_a_clean_error_while_lia_is_away(
+async def test_the_card_gets_a_plain_error_while_lia_is_away(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
     init_integration: MockConfigEntry,
-    hass_admin_user: MockUser,
     caplog: pytest.LogCaptureFixture,
+    command: str,
     loaded: bool,
 ) -> None:
-    """The card asks again every few seconds: an error it can read, no traceback in the log."""
-    aioclient_mock.get(f"{BASE}/v1/history", status=503)
+    """The card asks again every few seconds: no traceback in the log, and nothing of Lia's
+    address for the person signed in."""
+    aioclient_mock.get(f"{BASE}/v1/{command[4:]}", exc=ClientError(f"Cannot connect to {BASE}"))
     if not loaded:
         assert await hass.config_entries.async_unload(init_integration.entry_id)
-    sent: list[dict[str, Any]] = []
-    connection = ActiveConnection(
-        logging.getLogger("test"), hass, sent.append, hass_admin_user, Mock()
-    )
-    connection.async_handle({"id": 1, "type": "lia/history"})
+    connection = Mock(user=Mock(id="ha-user"))
+    handler = {"lia/history": lia.ws_history, "lia/conversations": lia.ws_conversations}[command]
+    handler(hass, connection, {"id": 1, "type": command})
     await hass.async_block_till_done()
-    assert [m["error"]["code"] for m in sent] == ["home_assistant_error"]
-    assert "Error handling message" in caplog.text and "Traceback" not in caplog.text
+    connection.send_error.assert_called_once_with(1, "lia_unavailable", "Lia is unavailable")
+    connection.send_result.assert_not_called()
+    assert "Lia did not answer the card" in caplog.text and "Traceback" not in caplog.text

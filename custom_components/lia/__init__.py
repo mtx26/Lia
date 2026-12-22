@@ -34,7 +34,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .api import LiaApiClient, LiaAuthError, LiaConnectionError, LiaError
-from .const import ACTION_EVENT, CARD_URL, CONVERSATION_PREFIX, DOMAIN, EVENT_INBOX
+from .const import ACTION_EVENT, CARD_URL, CONVERSATION_PREFIX, DOMAIN, EVENT_INBOX, LOGGER
 from .notifications import BUTTONS, Buttons, wire_elsewhere
 from .questions import Inbox, Presses
 
@@ -88,9 +88,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 def _client(hass: HomeAssistant) -> LiaApiClient:
     entries: list[LiaConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
-    if not entries:  # the card tries again: a line in the log, not a traceback each time
+    if not entries:
         raise LiaConnectionError("the integration is not loaded")
     return entries[0].runtime_data
+
+
+def _away(connection: ActiveConnection, msg: dict[str, Any], err: LiaError) -> None:
+    """Lia did not answer the card, which tries again. The details (Lia's address) go to the log
+    only: any person signed in may ask."""
+    LOGGER.warning("Lia did not answer the card: %s", err)
+    connection.send_error(msg["id"], "lia_unavailable", "Lia is unavailable")
 
 
 @websocket_command({vol.Required("type"): "lia/conversations"})
@@ -100,7 +107,10 @@ async def ws_conversations(
 ) -> None:
     """The connected person's conversations with Lia, the last one used first (the card's
     list)."""
-    conversations = await _client(hass).conversations(connection.user.id)
+    try:
+        conversations = await _client(hass).conversations(connection.user.id)
+    except LiaError as err:
+        return _away(connection, msg, err)
     connection.send_result(msg["id"], {"conversations": conversations})
 
 
@@ -113,7 +123,10 @@ async def ws_history(
 ) -> None:
     """Every message of one of the connected person's conversations (their last one without
     ``conversation_id``): what the card shows when it opens it (Assist's dialog shows none)."""
-    history = await _client(hass).history(connection.user.id, msg.get("conversation_id"))
+    try:
+        history = await _client(hass).history(connection.user.id, msg.get("conversation_id"))
+    except LiaError as err:
+        return _away(connection, msg, err)
     connection.send_result(msg["id"], history)
 
 
