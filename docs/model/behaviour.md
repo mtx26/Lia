@@ -38,6 +38,7 @@ sequenceDiagram
     else any other message
         Lead-->>Lia: prompt, lia/turn
         Note over Lia: reads the thread's last LIA_HISTORY_MESSAGES messages
+        Note over Lia: at any point, 5 s before Home Assistant gives up (budget + 60 s): Lia stops waiting, leaves the turn unfinished and says the last action's outcome is unknown
         loop each answer of the model
             break less than 5 s of the budget left
                 Lia->>Lead: interrupt_turn(reason)

@@ -66,6 +66,7 @@ marks `readOnlyHint: false`, as Home Assistant does.
 |---|---|
 | Budget | `LIA_CONVERSATION_BUDGET_SECONDS` of wall clock (90 s by default), from the message's arrival: the connection to the servers counts. No new model call once spent, and a model call still running then stops: the turn is interrupted. |
 | Answer cut or empty | The turn is interrupted. |
+| Home Assistant's limit | It waits the budget plus 60 s. 5 s before, Lia stops waiting for any call and leaves the leading server's turn unfinished. The reply says that the last action's outcome is unknown ([api.md](api.md#post-v1conversation)). |
 | Messages at once | One per person. |
 
 ## Known limits with several servers

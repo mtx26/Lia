@@ -22,6 +22,11 @@ CONVERSATION_BUDGET_SECONDS = 90.0
 waits 60 s more (one re-plan + the answer still fit). 60 s ran out on 10/12 (a journey question:
 six model calls, two of them 15-21 s)."""
 MIN_CALL_SECONDS = 5.0
+HA_MARGIN_SECONDS = 60.0
+"""Home Assistant waits the budget plus this, then gives up (``CONVERSATION_MARGIN_SECONDS`` of
+the integration)."""
+REPLY_SECONDS = 5.0
+"""Kept of that margin to close the connections and send the reply."""
 MAX_TOOL_RESULT_CHARS = 30_000
 
 
