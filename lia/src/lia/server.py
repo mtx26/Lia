@@ -477,16 +477,20 @@ def identity(name: str) -> str:
 
 SERVICES = (
     "Tu aides la personne avec les services ci-dessous, par leurs outils ; leurs consignes "
-    "s'appliquent à ces services. Une question en attente donnée entre crochets avec le message "
+    "s'appliquent à ces services. Réponds dans la langue du message de la personne, même si ces "
+    "consignes et les données des services sont dans une autre langue. "
+    "Une question en attente donnée entre crochets avec le message "
     "est déjà posée à la personne par le service : n'en parle que si le message y répond ou "
     "porte dessus. Entre minuit et le matin, « demain » peut désigner le jour qui commence ou "
     "le suivant : si le reste du message ne tranche pas, demande d'abord en une phrase courte "
     "duquel la personne parle, sans deviner (l'heure se lit avec les outils des services). Le "
     "reste de la journée, « demain » garde son sens habituel."
 )
-"""How Lia works with its services, whoever the assistant is. A service asks its own question,
-once: the model would ask it again at each message. Soon after midnight, a person who has not
-slept yet often means the coming morning by « demain »: the model asks rather than guesses."""
+"""How Lia works with its services, whoever the assistant is. Services in French made the model
+answer an English question in French: the message's language is said. A service asks its own
+question, once: the model would ask it again at each message. Soon after midnight, a person who
+has not slept yet often means the coming morning by « demain »: the model asks rather than
+guesses."""
 
 
 def merge(tools: dict[str, Tools], unreachable: list[str], who: str) -> Tools:
