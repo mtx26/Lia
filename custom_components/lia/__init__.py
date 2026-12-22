@@ -31,8 +31,9 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from .api import LiaApiClient, LiaAuthError, LiaError
+from .api import LiaApiClient, LiaAuthError, LiaConnectionError, LiaError
 from .const import ACTION_EVENT, CARD_URL, CONVERSATION_PREFIX, DOMAIN, EVENT_INBOX
 from .notifications import BUTTONS, Buttons, wire_elsewhere
 from .questions import Inbox, Presses
@@ -60,7 +61,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
     )
-    add_extra_js_url(hass, CARD_URL)
+    # The version in the address: a browser keeps the file for hours, an update shows at once.
+    version = (await async_get_integration(hass, DOMAIN)).version
+    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
     async_register_command(hass, ws_conversations)
     async_register_command(hass, ws_history)
 
@@ -84,8 +87,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 def _client(hass: HomeAssistant) -> LiaApiClient:
-    entry: LiaConfigEntry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
-    return entry.runtime_data
+    entries: list[LiaConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:  # the card tries again: a line in the log, not a traceback each time
+        raise LiaConnectionError("the integration is not loaded")
+    return entries[0].runtime_data
 
 
 @websocket_command({vol.Required("type"): "lia/conversations"})

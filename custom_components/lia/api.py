@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import aiohttp
+from homeassistant.exceptions import HomeAssistantError
 from yarl import URL
 
 from .const import (
@@ -19,7 +20,7 @@ from .const import (
 )
 
 
-class LiaError(Exception):
+class LiaError(HomeAssistantError):
     """Base error raised by the Lia API client."""
 
 

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
+import pytest
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
@@ -29,7 +34,9 @@ async def test_the_card_is_served_and_loaded_by_the_frontend(hass: HomeAssistant
     (paths,) = hass.http.async_register_static_paths.await_args.args  # type: ignore[union-attr]
     (static,) = paths
     assert (static.url_path, static.path) == (CARD_URL, str(CARD_FILE))
-    assert CARD_URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+    # Its address changes with each release: the browser's copy of the old card is not used.
+    version = (await async_get_integration(hass, DOMAIN)).version
+    assert version and f"{CARD_URL}?v={version}" in hass.data[DATA_EXTRA_MODULE_URL].urls
 
 
 async def test_the_card_reads_the_person_s_conversations(
@@ -59,3 +66,25 @@ async def test_the_card_reads_a_conversation(
     first, second = calls(aioclient_mock, "GET", "/v1/history")
     assert dict(first[1].query) == {"user_id": "ha-user"}  # the person's last one
     assert dict(second[1].query) == {"user_id": "ha-user", "conversation_id": "lia-a"}
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+async def test_the_card_gets_a_clean_error_while_lia_is_away(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+    loaded: bool,
+) -> None:
+    """The card asks again every few seconds: an error it can read, no traceback in the log."""
+    aioclient_mock.get(f"{BASE}/v1/history", status=503)
+    if not loaded:
+        assert await hass.config_entries.async_unload(init_integration.entry_id)
+    sent: list[dict[str, Any]] = []
+    connection = ActiveConnection(
+        logging.getLogger("test"), hass, sent.append, Mock(id="ha-user"), Mock()
+    )
+    connection.async_handle({"id": 1, "type": "lia/history"})
+    await hass.async_block_till_done()
+    assert [m["error"]["code"] for m in sent] == ["home_assistant_error"]
+    assert "Traceback" not in caplog.text

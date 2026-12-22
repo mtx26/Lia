@@ -93,6 +93,7 @@ Lia's card is `custom:lia-card`. The integration serves it on every dashboard
 | Words | In the person's language: French or English ([configuration.md](configuration.md#language)). |
 | Messages | Every message of the open conversation with its blocks (websocket `lia/history`). Assist's dialog shows none. |
 | Which conversation opens | The one in the page address (`?conversation=<id>`, the link of a notification), else the last one used. |
+| Lia away when the card opens | The card says so and tries again every 10 s. |
 | A message being answered | Stays shown, with its answer when it comes, when the card is recreated on the same page. |
 | Blocks | Drawn by the element their service's integration defines (`element`, such as Tempo's `tempo-plan-preview`), else as title and text. |
 | Block actions | Buttons that say their words (`say`) in the conversation. Only those of the last reply are enabled. |

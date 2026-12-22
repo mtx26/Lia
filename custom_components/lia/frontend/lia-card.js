@@ -10,6 +10,7 @@
 // whose message is still being answered: the page keeps it while the card is recreated).
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
+const RETRY_MS = 10000;
 
 // The card's own words, in the person's language (their profile's, hass.locale): those of its
 // first part (« fr » of « fr-BE »), else English, as Home Assistant does.
@@ -21,6 +22,7 @@ const TEXTS = {
     placeholder: "Write to Lia…",
     send: "Send",
     failed: "Lia: ",
+    unavailable: "Lia does not answer. Trying again…",
     title: "Title",
     agent: "Conversation agent",
     description: "Conversations with Lia and what the services show in them.",
@@ -32,6 +34,7 @@ const TEXTS = {
     placeholder: "Écrire à Lia…",
     send: "Envoyer",
     failed: "Lia : ",
+    unavailable: "Lia ne répond pas. Nouvel essai…",
     title: "Titre",
     agent: "Agent de conversation",
     description: "Les conversations avec Lia et ce que les services y montrent.",
@@ -82,12 +85,27 @@ class LiaCard extends HTMLElement {
     this._conversationId = conversationId;
     const waiting = pending.get(conversationId); // taken first: its answer may come meanwhile
     this._setBusy(true); // nothing is sent before the conversation is shown
-    const history = await this._hass.callWS(
-      conversationId
-        ? { type: "lia/history", conversation_id: conversationId }
-        : { type: "lia/history" },
-    );
-    if (log !== this._log || this._conversationId !== conversationId) return; // left meanwhile
+    clearTimeout(this._retry);
+    const history = await this._hass
+      .callWS(
+        conversationId
+          ? { type: "lia/history", conversation_id: conversationId }
+          : { type: "lia/history" },
+      )
+      .catch(() => null);
+    const left = () => log !== this._log || this._conversationId !== conversationId;
+    if (left()) return; // meanwhile
+    if (!history) {
+      // Lia or Home Assistant is away (a restart, an update): the card opens by itself after.
+      const text = this._texts.unavailable;
+      log.replaceChildren(this._render({ role: "error", text, display: [] }));
+      this._retry = setTimeout(() => {
+        if (left()) return;
+        if (this.isConnected) this._open(conversationId);
+        else this._opened = false; // once the page shows the card again
+      }, RETRY_MS);
+      return;
+    }
     this._conversationId = history.conversation_id || conversationId || newConversation();
     this._elements = [];
     log.replaceChildren(
@@ -112,8 +130,9 @@ class LiaCard extends HTMLElement {
 
   async _list() {
     const select = this._select;
-    const { conversations } = await this._hass.callWS({ type: "lia/conversations" });
-    if (select !== this._select) return;
+    const list = await this._hass.callWS({ type: "lia/conversations" }).catch(() => null);
+    if (!list || select !== this._select) return; // without Lia, the list stays as it is
+    const { conversations } = list;
     const options = conversations.map(({ id, title }) => new Option(title || "…", id));
     if (!conversations.some(({ id }) => id === this._conversationId)) {
       options.unshift(new Option(this._texts.newConversation, this._conversationId));
@@ -127,6 +146,7 @@ class LiaCard extends HTMLElement {
     this._elements = [];
     this._log.replaceChildren();
     this._list();
+    if (!this._answering.size) this._setBusy(false); // it was still opening another one
     this._input.focus();
   }
 
