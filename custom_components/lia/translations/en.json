@@ -74,6 +74,40 @@
     },
     "cannot_connect": {
       "message": "Cannot reach Lia: {error}"
+    },
+    "not_loaded": {
+      "message": "Lia is not loaded: its buttons would not answer."
+    },
+    "no_answer": {
+      "message": "No button answers Lia: a button needs a title and no action of its own."
+    }
+  },
+  "services": {
+    "buttons": {
+      "name": "Buttons that answer Lia",
+      "description": "Gives the buttons of a notification another integration sends the actions that answer in a Lia thread. Returns the buttons to put in the notification.",
+      "fields": {
+        "thread": {
+          "name": "Thread",
+          "description": "The Lia thread a press answers in (lia-…), the question's."
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "The subject (group) of the question if Lia sends it again itself."
+        },
+        "message": {
+          "name": "Question",
+          "description": "The question's text, sent again by Lia if it cannot answer a press."
+        },
+        "title": {
+          "name": "Title",
+          "description": "The question's title."
+        },
+        "actions": {
+          "name": "Buttons",
+          "description": "The buttons, in the Companion App's format: a title for a fixed answer, a title and the textInput behavior for a free one."
+        }
+      }
     }
   }
 }

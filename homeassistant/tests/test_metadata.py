@@ -8,6 +8,8 @@ import struct
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from custom_components.lia.const import DOMAIN
 
 REPO = Path(__file__).parents[2]
@@ -65,7 +67,9 @@ def test_translations_have_identical_keys_and_placeholders() -> None:
 
 
 def test_no_business_action() -> None:
-    """The conversation is the only way to change data: no service action, no button."""
+    """The conversation is the only way to change data: no button entity, and one service
+    action, ``buttons``, which changes no data. It wires another integration's buttons,
+    whose press is said to Lia like any other."""
     strings = _json(COMPONENT / "strings.json")
-    assert "services" not in strings and "button" not in strings.get("entity", {})
-    assert not (COMPONENT / "services.yaml").exists()
+    assert set(strings["services"]) == {"buttons"} and "button" not in strings.get("entity", {})
+    assert set(yaml.safe_load((COMPONENT / "services.yaml").read_text())) == {"buttons"}

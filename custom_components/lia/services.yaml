@@ -1,0 +1,27 @@
+buttons:
+  fields:
+    thread:
+      required: true
+      example: lia-tempo-q1
+      selector:
+        text:
+    subject:
+      required: true
+      example: questions
+      selector:
+        text:
+    message:
+      required: true
+      example: Tu vas au cours ?
+      selector:
+        text:
+          multiline: true
+    title:
+      example: Bus de 7 h 42 parti
+      selector:
+        text:
+    actions:
+      required: true
+      example: '[{"title": "Yes"}, {"title": "Reply", "behavior": "textInput"}]'
+      selector:
+        object:

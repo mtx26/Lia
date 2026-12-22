@@ -8,7 +8,9 @@
   Lia in that thread, in the name of the person who pressed it. Lia's reply replaces the
   notification (same tag): the one the server writes for the thread, else Lia's spoken reply.
   When Lia cannot answer, the question comes back with its buttons: the service hands it over
-  only once, so nothing else would ask it again.
+  only once, so nothing else would ask it again. For buttons on another integration's
+  notification (``lia.buttons``), that integration shows the outcome on ``lia_reply``: Lia sends
+  nothing, unless no service took part in the reply (no ``lia_reply``).
 """
 
 from __future__ import annotations
@@ -138,6 +140,10 @@ class Presses:
                 return
             if result.get("error") == LLM_UNAVAILABLE:
                 await notify(self._hass, self._entry, [again], context)
+                return
+            if note.get("elsewhere") and result.get("servers"):
+                # lia_reply carried the reply: its integration updates its own notification.
+                await self._buttons.async_forget(thread)
                 return
             reply = {  # the person sees what their press did, once
                 "title": "Lia",
