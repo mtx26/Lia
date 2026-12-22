@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from lia.texts import DEFAULT, say
+
 CONVERSATION_BUDGET_SECONDS = 90.0
 """Default of ``LIA_CONVERSATION_BUDGET_SECONDS``: no new model call after this. Home Assistant
 waits 60 s more (one re-plan + the answer still fit). 60 s ran out on 10/12 (a journey question:
@@ -76,7 +78,9 @@ class TurnPort(Protocol):
 
     async def finish(self, text: str, said: list[str]) -> Reply: ...
 
-    async def abort(self, reason: str) -> Reply: ...
+    async def abort(self, reason: str) -> Reply:
+        """The turn interrupted: ``reason`` as the person hears it, in their language."""
+        ...
 
 
 def dump_result(result: dict[str, Any]) -> str:
@@ -102,11 +106,14 @@ class ToolLoopAssistant:
         *,
         first: frozenset[str],
         budget_seconds: float = CONVERSATION_BUDGET_SECONDS,
+        language: str = DEFAULT,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._model = chat
         self._first = first
         self._budget = budget_seconds
+        self._language = language
+        """Of the reasons the person hears (``texts.language``)."""
         self._clock = clock
 
     async def reply(self, turn: TurnPort, history: list[dict[str, str]]) -> Reply:
@@ -116,15 +123,15 @@ class ToolLoopAssistant:
         while True:
             remaining = deadline - self._clock()
             if remaining < MIN_CALL_SECONDS:
-                return await turn.abort("je manque de temps pour finir")
+                return await turn.abort(say(self._language, "out_of_time"))
             answer = await self._model.step(conversation, remaining)
             if answer.refused:
-                raise LLMUnavailableError("demande refusée par le modèle")
+                raise LLMUnavailableError(say(self._language, "refused"))
             if answer.truncated:
-                return await turn.abort("réponse du modèle tronquée")
+                return await turn.abort(say(self._language, "truncated"))
             if not answer.calls:
                 if not answer.text.strip():
-                    return await turn.abort("le modèle n'a pas formulé de réponse")
+                    return await turn.abort(say(self._language, "no_answer"))
                 said = [message["content"] for message in history]
                 return await turn.finish(answer.text.strip(), said)
             answers += 1

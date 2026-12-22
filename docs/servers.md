@@ -21,7 +21,7 @@ A server that serves the turn tools (marked `lia/protocol`) leads the turn. The 
 |---|---|---|
 | `start_turn` | `{"text", "conversation_id", "user_id"?, "idempotency_key"?}` | A turn: `prompt`, `_meta` `lia/turn`. Or a reply at once: `_meta` `lia/reply`. |
 | `end_turn` | `{"text", "said"}` | The reply (`_meta` `lia/reply`). |
-| `interrupt_turn` | `{"reason"}` | The reply (`_meta` `lia/reply`). |
+| `interrupt_turn` | `{"reason"}` | The reply (`_meta` `lia/reply`). `reason` is in the person's language ([configuration.md](configuration.md#language)), French in a review. |
 
 `start_turn` replies at once, without the model, in two cases. The message is exactly a choice of
 the thread's question (a notification button), or the `idempotency_key` already has its reply.

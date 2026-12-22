@@ -41,6 +41,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, RequestParamsMeta
 
 from lia.loop import Reply, ToolCall
+from lia.texts import DEFAULT, say
 
 TURN, CALLS, REPLY, CHANGED = "lia/turn", "lia/calls", "lia/reply", "lia/changed"
 ANSWER = "lia/answer"
@@ -316,10 +317,13 @@ class Message:
         proofs: frozenset[str] = frozenset(),
         *,
         review: bool = False,
+        language: str = DEFAULT,
     ) -> None:
         self._text, self._lead, self._plain, self._proofs = text, lead, plain, proofs
         self._review = review
         """No person in the turn: only the leading server notifies."""
+        self._language = language
+        """Of the person (``texts.language``)."""
         self._read: list[Read] = []
         """The results a proof may quote."""
         self.changed = False
@@ -372,7 +376,7 @@ class Message:
             return self.shown(await self._lead.abort(reason))
         return self.shown(
             {
-                "reply": f"Je n'ai pas pu terminer : {reason}.",
+                "reply": say(self._language, "not_finished", reason=reason),
                 "used_llm": True,
                 "changed": self.changed,
                 "status": "interrupted",

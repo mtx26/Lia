@@ -15,7 +15,7 @@ from mcp.server.lowlevel import Server
 
 from lia.app import create_app
 from lia.config import Settings
-from lia.loop import LLMUnavailableError, ToolCall
+from lia.loop import LLMUnavailableError, ModelTurn, ToolCall
 from lia.server import (
     SERVICES,
     Outcome,
@@ -300,6 +300,26 @@ def test_an_outage_tells_what_a_plain_call_already_changed(
     say(client, "Et alors ?")
     history, _ = chat.opened[-1]
     assert history == []
+
+
+def test_lia_s_own_words_in_the_person_s_language(tmp_path: Path) -> None:
+    """Assist's language reaches the model and what Lia says itself: Claude unavailable after a
+    change, a turn without a leading server that cannot finish."""
+    chat = ScriptedChat(calls(("session", {})), LLMUnavailableError("LLM error 529"))
+    client = lia(tmp_path, chat, {"planner": Lead(), "coach": Plain()})
+    reply = client.post("/v1/conversation", json={"text": "Relis", "language": "en-GB"}).json()
+    assert chat.language == "en"
+    assert reply["reply"] == (
+        "I can't handle the request right now: LLM error 529. Part of the request was already "
+        "done; try again in a moment."
+    )
+    alone = {"coach": Plain()}
+    truncated = ModelTurn([], truncated=True)
+    reply = say(lia(tmp_path, ScriptedChat(truncated), alone), "Relis")
+    assert reply["reply"] == "Je n'ai pas pu terminer : réponse du modèle tronquée."
+    english = lia(tmp_path, ScriptedChat(truncated), alone)
+    reply = english.post("/v1/conversation", json={"text": "Relis", "language": "en"}).json()
+    assert reply["reply"] == "I couldn't finish: the model's answer was cut off."
 
 
 @pytest.mark.parametrize(

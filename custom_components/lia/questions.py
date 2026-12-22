@@ -19,24 +19,23 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Context, Event, HomeAssistant, callback
 
 from .api import LiaApiClient, LiaError
-from .const import LLM_UNAVAILABLE, LOGGER, UNAVAILABLE
+from .const import LLM_UNAVAILABLE, LOGGER, texts
 from .notifications import Buttons, deliver, notify, parse_action, phones, said
 
-REPLY_BUTTON = {"title": "Répondre", "behavior": "textInput"}
-"""Lia's reply keeps the thread open: the person can answer it from the phone."""
 
-
-def answers(result: dict[str, Any]) -> list[dict[str, str]]:
+def answers(result: dict[str, Any], language: str) -> list[dict[str, str]]:
     """The buttons of Lia's reply: the words its blocks say (« oui », « non » under a change to
-    confirm, as on Lia's card), then « Répondre ». Not their labels: « Accepter » may be a choice
-    of the thread's question, which the service would apply instead of the change."""
+    confirm, as on Lia's card), then « Répondre » in ``language``, a free answer: the thread
+    stays open. Not their labels: « Accepter » may be a choice of the thread's question, which
+    the service would apply instead of the change."""
     words = [
         str(action["say"])
         for block in result.get("display") or []
         for action in block.get("actions") or []
         if action.get("say")
     ]
-    return [*({"title": word} for word in dict.fromkeys(words)), REPLY_BUTTON]
+    reply = {"title": texts(language)["reply"], "behavior": "textInput"}
+    return [*({"title": word} for word in dict.fromkeys(words)), reply]
 
 
 class Inbox:
@@ -122,10 +121,15 @@ class Presses:
 
     async def _answer(self, thread: str, note: dict[str, Any], text: str, user: str | None) -> None:
         context = Context(user_id=user)
-        again = note | {"title": UNAVAILABLE, "urgence": "info"}
+        # Home Assistant's language: a press has no Assist language.
+        language = self._hass.config.language
+        unavailable = texts(language)["error"]
+        again = note | {"title": unavailable, "urgence": "info"}
         try:
             try:
-                result = await self._client.conversation(text, thread, user_id=user)
+                result = await self._client.conversation(
+                    text, thread, user_id=user, language=language
+                )
             except LiaError as err:
                 LOGGER.warning("Lia did not answer a button: %s", err)
                 await notify(self._hass, self._entry, [again], context)
@@ -137,10 +141,10 @@ class Presses:
                 return
             reply = {  # the person sees what their press did, once
                 "title": "Lia",
-                "message": str(result.get("reply") or "").strip() or UNAVAILABLE,
+                "message": str(result.get("reply") or "").strip() or unavailable,
                 "sujet": note["sujet"],
                 "urgence": "info",
-                "data": {"tag": thread, "actions": answers(result)},
+                "data": {"tag": thread, "actions": answers(result, language)},
             }
             await notify(self._hass, self._entry, [reply], context)
         finally:

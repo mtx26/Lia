@@ -15,9 +15,10 @@ class ScriptedChat:
         self.results: list[list[tuple[ToolCall, dict[str, Any]]]] = []
         self.tools: Tools | None = None
         self.model = ""
+        self.language = ""
 
-    def __call__(self, _client: Any, tools: Tools, model: str) -> "ScriptedChat":
-        self.tools, self.model = tools, model
+    def __call__(self, _client: Any, tools: Tools, model: str, language: str) -> "ScriptedChat":
+        self.tools, self.model, self.language = tools, model, language
         return self
 
     def open(self, history: list[dict[str, str]], text: str) -> Any:

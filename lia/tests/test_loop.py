@@ -114,6 +114,14 @@ def test_a_refusal_or_an_outage_leaves_the_turn_unfinished() -> None:
         assert turn.asked == []
 
 
+def test_the_person_hears_why_in_their_language() -> None:
+    turn = MemoryTurn()
+    reply = run(ScriptedChat(ModelTurn([], truncated=True)), turn, language="en")
+    assert reply["reply"] == "the model's answer was cut off"
+    with pytest.raises(LLMUnavailableError, match=r"^request declined by the model$"):
+        run(ScriptedChat(ModelTurn([], refused=True)), MemoryTurn(), language="en")
+
+
 def test_each_call_knows_its_answer_in_the_turn() -> None:
     # Tempo refuses a decision that does not come in the model's first answer (Tempo#44).
     chat = ScriptedChat(

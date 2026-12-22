@@ -91,15 +91,23 @@ class LiaApiClient:
         return cast(dict[str, Any], await self._request("GET", f"/v1/history?{urlencode(query)}"))
 
     async def conversation(
-        self, text: str, conversation_id: str | None, *, user_id: str | None = None
+        self,
+        text: str,
+        conversation_id: str | None,
+        *,
+        user_id: str | None = None,
+        language: str | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/conversation: natural-language request, real outcome in ``reply``. Sent
-        again once with the same key when the connection drops (the server keeps the reply)."""
+        """POST /v1/conversation: natural-language request, real outcome in ``reply``; what Lia
+        says itself in ``language``. Sent again once with the same key when the connection drops
+        (the server keeps the reply)."""
         payload: dict[str, Any] = {"text": text}
         if conversation_id:
             payload["conversation_id"] = conversation_id[:100]
         if user_id:
             payload["user_id"] = user_id
+        if language:
+            payload["language"] = language
         key = uuid4().hex
         for last_attempt in (False, True):
             try:

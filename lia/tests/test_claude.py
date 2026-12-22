@@ -10,7 +10,7 @@ from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from fastapi.testclient import TestClient
 
 from lia.app import create_app
-from lia.claude import DENIED, NO_CREDIT, ClaudeChat, build_client
+from lia.claude import ClaudeChat, build_client
 from lia.config import Settings
 from lia.loop import LLMUnavailableError, ModelTurn
 from lia.server import Tools
@@ -70,8 +70,8 @@ class Api:
         return answer
 
 
-async def step(*answers: httpx2.Response | Exception) -> ModelTurn:
-    chat = ClaudeChat(Api(*answers).client, TOOLS, "claude-opus-5-5", **SHAPE)
+async def step(*answers: httpx2.Response | Exception, language: str = "fr") -> ModelTurn:
+    chat = ClaudeChat(Api(*answers).client, TOOLS, "claude-opus-5-5", language, **SHAPE)
     return await chat.step(chat.open([], "Salut"), 5)
 
 
@@ -146,10 +146,13 @@ async def test_an_answer_that_is_not_one() -> None:
 @pytest.mark.parametrize(
     ("failure", "told"),
     [
-        (error(401, "authentication_error"), DENIED),
-        (error(403, "permission_error"), DENIED),
-        (error(402, "billing_error"), NO_CREDIT),
-        (error(429, "rate_limit_error", "enforced_spend_limit_reached"), NO_CREDIT),
+        (error(401, "authentication_error"), "accès à l'API Claude refusé (clé)"),
+        (error(403, "permission_error"), "accès à l'API Claude refusé (clé)"),
+        (error(402, "billing_error"), "crédit ou plafond de l'API Claude épuisé"),
+        (
+            error(429, "rate_limit_error", "enforced_spend_limit_reached"),
+            "crédit ou plafond de l'API Claude épuisé",
+        ),
         (error(429, "rate_limit_error"), "quota LLM atteint"),
         (error(400, "invalid_request_error"), "erreur LLM 400"),
         (error(529, "overloaded_error"), "erreur LLM 529"),
@@ -161,6 +164,12 @@ async def test_the_person_is_told_why(failure: httpx2.Response | Exception, told
     with pytest.raises(LLMUnavailableError) as raised:
         await step(failure)
     assert str(raised.value) == told
+
+
+@pytest.mark.anyio
+async def test_the_person_is_told_why_in_their_language() -> None:
+    with pytest.raises(LLMUnavailableError, match=r"^LLM error 529$"):
+        await step(error(529, "overloaded_error"), language="en")
 
 
 def settings(tmp_path: Path, **more: Any) -> Settings:
