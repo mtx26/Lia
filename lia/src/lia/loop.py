@@ -2,11 +2,11 @@
 that leads the turn runs them and keeps every rule of the turn (``server.py``).
 
 The loop only orders the calls and chooses the end: a wall-clock budget (no new model call once
-spent), the user's decisions first in an answer (tools marked ``lia/first``), and the turn ended
-by the server with the model's text (``finish``) or an interruption (``abort``). A call can end the
-turn itself (a request paused or resumed): its reply is the answer. When the model is
-unavailable (not configured, outage, refusal), the turn is left unfinished: the server keeps nothing
-of it, and the caller reports the outage.
+spent, a model call cut when it runs out), the user's decisions first in an answer (tools marked
+``lia/first``), and the turn ended by the server with the model's text (``finish``) or an
+interruption (``abort``). A call can end the turn itself (a request paused or resumed): its reply
+is the answer. When the model is unavailable (not configured, outage, refusal), the turn is left
+unfinished: the server keeps nothing of it, and the caller reports the outage.
 """
 
 import json
@@ -22,6 +22,11 @@ CONVERSATION_BUDGET_SECONDS = 90.0
 waits 60 s more (one re-plan + the answer still fit). 60 s ran out on 10/12 (a journey question:
 six model calls, two of them 15-21 s)."""
 MIN_CALL_SECONDS = 5.0
+HA_MARGIN_SECONDS = 60.0
+"""Home Assistant waits the budget plus this, then gives up (``CONVERSATION_MARGIN_SECONDS`` of
+the integration)."""
+REPLY_SECONDS = 5.0
+"""Kept of that margin to close the connections and send the reply."""
 MAX_TOOL_RESULT_CHARS = 30_000
 
 
@@ -53,7 +58,9 @@ class ChatModel(Protocol):
 
     def open(self, history: list[dict[str, str]], text: str) -> Any: ...
 
-    async def step(self, conversation: Any, seconds: float) -> ModelTurn: ...
+    async def step(self, conversation: Any, seconds: float) -> ModelTurn:
+        """The model's next answer; ``TimeoutError`` once ``seconds`` have passed."""
+        ...
 
     def add_results(
         self, conversation: Any, results: list[tuple[ToolCall, dict[str, Any]]]
@@ -124,7 +131,10 @@ class ToolLoopAssistant:
             remaining = deadline - self._clock()
             if remaining < MIN_CALL_SECONDS:
                 return await turn.abort(say(self._language, "out_of_time"))
-            answer = await self._model.step(conversation, remaining)
+            try:
+                answer = await self._model.step(conversation, remaining)
+            except TimeoutError:  # the budget ran out during the call
+                return await turn.abort(say(self._language, "out_of_time"))
             if answer.refused:
                 raise LLMUnavailableError(say(self._language, "refused"))
             if answer.truncated:

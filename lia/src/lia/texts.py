@@ -29,6 +29,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "unreachable": "LLM injoignable",
         "refused": "demande refusée par le modèle",
         "out_of_time": "je manque de temps pour finir",
+        "too_late": (
+            "Je manque de temps : je ne sais pas si la dernière action a abouti, vérifiez."
+        ),
         "truncated": "réponse du modèle tronquée",
         "no_answer": "le modèle n'a pas formulé de réponse",
     },
@@ -47,6 +50,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "unreachable": "LLM unreachable",
         "refused": "request declined by the model",
         "out_of_time": "I'm running out of time to finish",
+        "too_late": "I'm out of time: I don't know whether the last action went through, check.",
         "truncated": "the model's answer was cut off",
         "no_answer": "the model gave no answer",
     },

@@ -196,8 +196,9 @@ class ClaudeChat:
             raise LLMUnavailableError(
                 say(self._language, "llm_error", status=exc.status_code)
             ) from exc
-        except (APIConnectionError, TimeoutError) as exc:
+        except APIConnectionError as exc:  # the SDK's own time limit included
             raise LLMUnavailableError(say(self._language, "unreachable")) from exc
+        # ``seconds`` spent: TimeoutError goes up, the loop's budget is spent (not an outage).
         log_usage("conversation", response, started)
         if response.stop_reason == "refusal":
             return ModelTurn([], refused=True)

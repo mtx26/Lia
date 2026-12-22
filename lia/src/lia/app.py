@@ -5,8 +5,10 @@
   person's conversations, model). An ``Idempotency-Key`` is relayed to the server, which keeps
   the reply with its effects: same key, same reply; another message, 409. When Claude is
   unavailable the reply says so and nothing was changed, unless a plain call did (then the reply
-  says so too, with its servers and notifications); when the server is unreachable, 503. What
-  Lia says itself is in the message's ``language`` (``texts``).
+  says so too, with its servers and notifications); when the server is unreachable, 503. Lia
+  answers before Home Assistant gives up (the budget and its margin): a call still running then
+  is no longer awaited, and the person is told to check. What Lia says itself is in the
+  message's ``language`` (``texts``).
   The reply is the server's, with ``servers``: the servers of the turn (Home Assistant tells
   their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Claude model in use and the models the API key may use
@@ -47,6 +49,8 @@ from lia import __version__
 from lia.claude import ClaudeChat, build_client, list_models, probe
 from lia.config import Settings
 from lia.loop import (
+    HA_MARGIN_SECONDS,
+    REPLY_SECONDS,
     ChatModel,
     LLMUnavailableError,
     Reply,
@@ -127,6 +131,20 @@ def unavailable(reason: str, lang: str, *, changed: bool = False) -> Reply:
     }
 
 
+def late(lang: str) -> Reply:
+    """Home Assistant is about to give up while a call may still run: its server may still apply
+    it, so the person is told to check (the leading server keeps nothing of an unfinished
+    turn)."""
+    return {
+        "reply": say(lang, "too_late"),
+        "used_llm": False,
+        "operations": [],
+        "changed": False,
+        "status": "interrupted",
+        "error": "out_of_time",
+    }
+
+
 def create_app(
     settings: Settings,
     *,
@@ -174,12 +192,14 @@ def create_app(
     async def conversation(
         body: ConversationIn, idempotency_key: Annotated[str | None, Header()] = None
     ) -> Reply:
+        # Home Assistant waits from now: the budget covers the whole message.
+        deadline = time.monotonic() + budget
         scope = user_scope(body.user_id)
         lang = language(body.language)
         async with locks[scope]:  # one message at a time per person
             thread = body.conversation_id or store.latest(scope) or new_conversation()
             try:
-                reply = await _turn(body, idempotency_key or None, scope, thread, lang)
+                reply = await _turn(body, idempotency_key or None, scope, thread, lang, deadline)
             except LLMUnavailableError as exc:
                 logger.warning("assistant unavailable: %s", exc)
                 return unavailable(str(exc), lang)
@@ -195,16 +215,19 @@ def create_app(
         return server(name, str(settings.servers[name]), token, settings.call_timeout_seconds)
 
     async def _connected(
-        stack: AsyncExitStack,
+        stack: AsyncExitStack, deadline: float
     ) -> tuple[dict[str, tuple[ServerSession, Tools]], list[str]]:
-        """The servers reached, with their tools, in order; and those out of reach."""
+        """The servers reached, with their tools, in order, before ``deadline``; and those out
+        of reach."""
         sessions: dict[str, tuple[ServerSession, Tools]] = {}
         unreachable: list[str] = []
         for name in settings.servers:
             try:
-                session = await stack.enter_async_context(_connection(name))
-                sessions[name] = (session, await session.tools())
-            except (ServerUnavailableError, MCPError) as exc:  # its tools could not be listed
+                # Listing changes nothing: a server still silent at the deadline is left out.
+                async with asyncio.timeout_at(deadline):
+                    session = await stack.enter_async_context(_connection(name))
+                    sessions[name] = (session, await session.tools())
+            except (ServerUnavailableError, MCPError, TimeoutError) as exc:  # tools not listed
                 logger.warning("server %s unavailable: %s", name, exc)
                 unreachable.append(name)
         if not sessions:
@@ -212,10 +235,31 @@ def create_app(
         return sessions, unreachable
 
     async def _turn(
-        body: ConversationIn, key: str | None, scope: str, thread: str, lang: str
+        body: ConversationIn, key: str | None, scope: str, thread: str, lang: str, deadline: float
+    ) -> Reply:
+        """The reply, always before Home Assistant gives up (the budget and its margin)."""
+        message: list[Message] = []  # the turn once it exists: its servers, blocks, changes
+        limit = asyncio.timeout_at(deadline + HA_MARGIN_SECONDS - REPLY_SECONDS)
+        try:
+            async with limit:
+                return await _work(body, key, scope, thread, lang, deadline, message)
+        except TimeoutError:
+            if not limit.expired():
+                raise
+        logger.warning("out of time: Home Assistant is about to give up")
+        return message[0].shown(late(lang)) if message else late(lang)
+
+    async def _work(
+        body: ConversationIn,
+        key: str | None,
+        scope: str,
+        thread: str,
+        lang: str,
+        deadline: float,
+        message: list[Message],
     ) -> Reply:
         async with AsyncExitStack() as stack:
-            sessions, unreachable = await _connected(stack)
+            sessions, unreachable = await _connected(stack, deadline)
             for name in unreachable:
                 if thread.startswith(f"lia-{name}-"):  # its question: only it can apply the answer
                     raise ServerUnavailableError(f"{name} injoignable")
@@ -237,11 +281,13 @@ def create_app(
             if client is None:
                 raise LLMUnavailableError(say(lang, "no_key"))
             turn = Message(body.text, lead, plain_tools(sessions, leads), language=lang)
+            message.append(turn)
             model = chat(client, tools, store.model() or settings.llm_model, lang)
             history = store.history(scope, thread)
             try:
+                left = deadline - time.monotonic()  # of the message's budget
                 loop = ToolLoopAssistant(
-                    model, first=tools.first, budget_seconds=budget, language=lang
+                    model, first=tools.first, budget_seconds=left, language=lang
                 )
                 reply = await loop.reply(turn, history)
             except LLMUnavailableError as exc:

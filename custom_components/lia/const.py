@@ -20,8 +20,8 @@ LLM_PROBE_SECONDS: Final = 40
 BUDGET_SECONDS: Final = 90
 """Lia's budget of a message (``budget_seconds`` of ``GET /v1/llm``) when it does not give it."""
 CONVERSATION_MARGIN_SECONDS: Final = 60
-"""Lia stops starting model calls once its budget is spent; a long last call to a server and the
-final answer still fit in this margin: the user hears the real outcome."""
+"""Lia answers within this margin whatever happens (its ``HA_MARGIN_SECONDS``): a call still
+running then is no longer awaited, and the person is told to check its outcome."""
 CONF_LISTEN_AGAIN: Final = "listen_again"
 """A voice assistant opens the microphone again after each reply (default: on)."""
 

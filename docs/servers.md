@@ -10,7 +10,7 @@ servers' instructions and tools. A service needs nothing else to work with Lia.
 | Instructions | Each server's MCP instructions. With several servers, one section per server. |
 | Tool names | A name already served by an earlier server is left out. |
 | Unreachable server | Skipped and named to the model. All unreachable, or the one that owns the thread (`lia-<name>-…`): `503`. |
-| Connection | One server after another, each within `LIA_CALL_TIMEOUT_SECONDS`. |
+| Connection | One server after another, each within `LIA_CALL_TIMEOUT_SECONDS` and the message's budget. A server whose tools are not listed once the budget is spent is left out, as an unreachable one. |
 
 ## Leading server
 
@@ -64,8 +64,9 @@ marks `readOnlyHint: false`, as Home Assistant does.
 
 | Rule | Value |
 |---|---|
-| Budget | `LIA_CONVERSATION_BUDGET_SECONDS` of wall clock (90 s by default). No new model call once spent: the turn is interrupted. |
+| Budget | `LIA_CONVERSATION_BUDGET_SECONDS` of wall clock (90 s by default), from the message's arrival: the connection to the servers counts. No new model call once spent, and a model call still running then stops: the turn is interrupted. |
 | Answer cut or empty | The turn is interrupted. |
+| Home Assistant's limit | It waits the budget plus 60 s. 5 s before, Lia stops waiting for any call and leaves the leading server's turn unfinished. The reply says that the last action's outcome is unknown ([api.md](api.md#post-v1conversation)). |
 | Messages at once | One per person. |
 
 ## Known limits with several servers

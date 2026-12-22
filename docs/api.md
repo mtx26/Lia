@@ -43,6 +43,7 @@ it is sent once.
 | Case | Response |
 |---|---|
 | Claude unavailable | `200`, `status: interrupted`, `error: llm_unavailable` ([below](#when-claude-is-unavailable)). |
+| Home Assistant about to give up (5 s before the budget plus 60 s) | `200`, `status: interrupted`, `error: out_of_time`. The reply says that the last action's outcome is unknown. The leading server's turn is left unfinished, nothing is kept in the history. `servers`, `display` and `notify`: those of the turn so far. |
 | Idempotency key reused for another message | `409`. |
 | No server reachable | `503`. |
 
