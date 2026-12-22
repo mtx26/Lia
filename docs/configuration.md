@@ -14,7 +14,7 @@ after each reply ([home-assistant.md](home-assistant.md#setup-and-options)).
 | `LIA_REVIEW_TOOLS` | empty | Tools of the non-leading servers that a review may use, separated by commas. Empty: none. List only reads that import no untrusted text. Never coachbox's `check_mail`. |
 | `LIA_CONVERSATION_BUDGET_SECONDS` | `90` | Wall-clock budget of a message, from its arrival, and of a review: no new model call once spent, and a model call still running then stops. Also the time after which one `POST /v1/inbox` starts no new review. Above 5. Home Assistant reads it from `GET /v1/llm` and waits this budget plus 60 s for a message (Lia answers 5 s before), twice it plus 120 s for the reviews. |
 | `LIA_ASSISTANT_NAME` | `Lia` | Name the assistant gives itself, in the default prompt. |
-| `LIA_SYSTEM_PROMPT` | the default prompt | Who the assistant is and how it speaks, replacing `Tu es <name>, l'assistant de la maison. Ne te présente pas à chaque réponse.` How it works with the services is always added after it, then their instructions. |
+| `LIA_SYSTEM_PROMPT` | the default prompt | Who the assistant is and how it speaks, replacing `Tu es <name>, l'assistant de la maison. Ne te présente pas à chaque réponse.` How it works with the services is always added after it (including: between midnight and the morning, it asks which day « demain » means), then their instructions. |
 | `LIA_SYSTEM_PROMPT_FILE` | none | `LIA_SYSTEM_PROMPT` read from this file, such as a Docker config. Not with `LIA_SYSTEM_PROMPT`. |
 | `LIA_HISTORY_MESSAGES` | `40` | Last messages of the conversation, each with its answer, given back to the model. `0`: none. |
 | `LIA_RETENTION_DAYS` | `30` | Messages older than this are deleted. At least 1. |
