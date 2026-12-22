@@ -105,7 +105,7 @@
         },
         "actions": {
           "name": "Boutons",
-          "description": "Les boutons, au format de l'app Companion : {\"title\": …} pour une réponse fixe, avec \"behavior\": \"textInput\" pour une réponse libre."
+          "description": "Les boutons, au format de l'app Companion : un titre pour une réponse fixe, un titre et le comportement textInput pour une réponse libre."
         }
       }
     }
