@@ -8,7 +8,7 @@ delivers Lia's notifications. HACS installs it from this repository's `vX.Y.Z` r
 | Step | Detail |
 |---|---|
 | Configuration | Lia's URL and token (`lia_ha_token`). Checked with `GET /v1/llm`. |
-| Token refused later | Home Assistant asks for it again. |
+| Token refused later | Home Assistant asks for it again, at the first call refused. |
 | Options | The phones to notify ([below](#notifications)), the Claude model (`PUT /v1/llm`) and listening again (`listen_again`, [below](#agent)). |
 
 No button, service or form changes a service's data. The conversation is the only way.
@@ -93,6 +93,7 @@ Lia's card is `custom:lia-card`. The integration serves it on every dashboard
 | Words | In the person's language: French or English ([configuration.md](configuration.md#language)). |
 | Messages | Every message of the open conversation with its blocks (websocket `lia/history`). Assist's dialog shows none. |
 | Which conversation opens | The one in the page address (`?conversation=<id>`, the link of a notification), else the last one used. |
+| Lia away when the card opens | The card says so and tries again every 10 s. |
 | A message being answered | Stays shown, with its answer when it comes, when the card is recreated on the same page. |
 | Blocks | Drawn by the element their service's integration defines (`element`, such as Tempo's `tempo-plan-preview`), else as title and text. |
 | Block actions | Buttons that say their words (`say`) in the conversation. Only those of the last reply are enabled. |

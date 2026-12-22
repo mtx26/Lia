@@ -31,9 +31,10 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import ACTION_EVENT, CARD_URL, CONVERSATION_PREFIX, DOMAIN, EVENT_INBOX
+from .api import LiaApiClient, LiaAuthError, LiaConnectionError, LiaError
+from .const import ACTION_EVENT, CARD_URL, CONVERSATION_PREFIX, DOMAIN, EVENT_INBOX, LOGGER
 from .notifications import BUTTONS, Buttons, wire_elsewhere
 from .questions import Inbox, Presses
 
@@ -60,7 +61,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
     )
-    add_extra_js_url(hass, CARD_URL)
+    # The version in the address: a browser keeps the file for hours, an update shows at once.
+    version = (await async_get_integration(hass, DOMAIN)).version
+    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
     async_register_command(hass, ws_conversations)
     async_register_command(hass, ws_history)
 
@@ -84,8 +87,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 def _client(hass: HomeAssistant) -> LiaApiClient:
-    entry: LiaConfigEntry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
-    return entry.runtime_data
+    entries: list[LiaConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise LiaConnectionError("the integration is not loaded")
+    return entries[0].runtime_data
+
+
+def _away(connection: ActiveConnection, msg: dict[str, Any], err: LiaError) -> None:
+    """Lia did not answer the card, which tries again. The details (Lia's address) go to the log
+    only: any person signed in may ask."""
+    LOGGER.warning("Lia did not answer the card: %s", err)
+    connection.send_error(msg["id"], "lia_unavailable", "Lia is unavailable")
 
 
 @websocket_command({vol.Required("type"): "lia/conversations"})
@@ -95,7 +107,10 @@ async def ws_conversations(
 ) -> None:
     """The connected person's conversations with Lia, the last one used first (the card's
     list)."""
-    conversations = await _client(hass).conversations(connection.user.id)
+    try:
+        conversations = await _client(hass).conversations(connection.user.id)
+    except LiaError as err:
+        return _away(connection, msg, err)
     connection.send_result(msg["id"], {"conversations": conversations})
 
 
@@ -108,7 +123,10 @@ async def ws_history(
 ) -> None:
     """Every message of one of the connected person's conversations (their last one without
     ``conversation_id``): what the card shows when it opens it (Assist's dialog shows none)."""
-    history = await _client(hass).history(connection.user.id, msg.get("conversation_id"))
+    try:
+        history = await _client(hass).history(connection.user.id, msg.get("conversation_id"))
+    except LiaError as err:
+        return _away(connection, msg, err)
     connection.send_result(msg["id"], history)
 
 
@@ -137,6 +155,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LiaConfigEntry) -> bool:
             translation_key="cannot_connect",
             translation_placeholders={"error": str(err)},
         ) from err
+    # Refused later: Home Assistant asks for the new token at once, not at its next start (one
+    # form, however many refusals).
+    client.on_token_refused = lambda: entry.async_start_reauth(hass)
     entry.runtime_data = client
     buttons = Buttons(hass)
     await buttons.async_load()

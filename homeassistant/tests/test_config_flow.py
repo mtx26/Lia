@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.components import conversation
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
@@ -16,6 +17,7 @@ from custom_components.lia.const import (
     CONF_LLM_MODEL,
     CONF_NOTIFY_DEVICES,
     DOMAIN,
+    EVENT_INBOX,
 )
 
 from .conftest import BASE, LLM_STATE, TOKEN, add_phone, calls
@@ -74,6 +76,34 @@ async def test_a_rejected_token_starts_reauth(
     mock_config_entry.add_to_hass(hass)
     assert not await hass.config_entries.async_setup(mock_config_entry.entry_id)
     assert mock_config_entry.state is config_entries.ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+@pytest.mark.parametrize("path", ["/v1/conversation", "/v1/inbox"])
+async def test_a_token_refused_while_running_asks_for_a_new_one(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    phone: list[ServiceCall],
+    path: str,
+) -> None:
+    """Lia's token changed since the start: any call refused opens the form, once."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{BASE}{path}", status=401)
+    for _ in range(2):
+        if path == "/v1/inbox":
+            hass.bus.async_fire(EVENT_INBOX)
+        else:
+            await conversation.async_converse(
+                hass,
+                "message",
+                None,
+                Context(),
+                language="fr",
+                agent_id="conversation.lia_assistant",
+            )
+        await hass.async_block_till_done(wait_background_tasks=True)
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
 

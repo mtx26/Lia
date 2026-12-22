@@ -5,8 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import Mock
 
+import pytest
+from aiohttp import ClientError
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
@@ -29,7 +32,9 @@ async def test_the_card_is_served_and_loaded_by_the_frontend(hass: HomeAssistant
     (paths,) = hass.http.async_register_static_paths.await_args.args  # type: ignore[union-attr]
     (static,) = paths
     assert (static.url_path, static.path) == (CARD_URL, str(CARD_FILE))
-    assert CARD_URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+    # Its address changes with each release: the browser's copy of the old card is not used.
+    version = (await async_get_integration(hass, DOMAIN)).version
+    assert version and f"{CARD_URL}?v={version}" in hass.data[DATA_EXTRA_MODULE_URL].urls
 
 
 async def test_the_card_reads_the_person_s_conversations(
@@ -59,3 +64,27 @@ async def test_the_card_reads_a_conversation(
     first, second = calls(aioclient_mock, "GET", "/v1/history")
     assert dict(first[1].query) == {"user_id": "ha-user"}  # the person's last one
     assert dict(second[1].query) == {"user_id": "ha-user", "conversation_id": "lia-a"}
+
+
+@pytest.mark.parametrize("command", ["lia/history", "lia/conversations"])
+@pytest.mark.parametrize("loaded", [True, False])
+async def test_the_card_gets_a_plain_error_while_lia_is_away(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+    command: str,
+    loaded: bool,
+) -> None:
+    """The card asks again every few seconds: no traceback in the log, and nothing of Lia's
+    address for the person signed in."""
+    aioclient_mock.get(f"{BASE}/v1/{command[4:]}", exc=ClientError(f"Cannot connect to {BASE}"))
+    if not loaded:
+        assert await hass.config_entries.async_unload(init_integration.entry_id)
+    connection = Mock(user=Mock(id="ha-user"))
+    handler = {"lia/history": lia.ws_history, "lia/conversations": lia.ws_conversations}[command]
+    handler(hass, connection, {"id": 1, "type": command})
+    await hass.async_block_till_done()
+    connection.send_error.assert_called_once_with(1, "lia_unavailable", "Lia is unavailable")
+    connection.send_result.assert_not_called()
+    assert "Lia did not answer the card" in caplog.text and "Traceback" not in caplog.text
