@@ -174,12 +174,14 @@ def create_app(
     async def conversation(
         body: ConversationIn, idempotency_key: Annotated[str | None, Header()] = None
     ) -> Reply:
+        # Home Assistant waits from now: the budget covers the whole message.
+        deadline = time.monotonic() + budget
         scope = user_scope(body.user_id)
         lang = language(body.language)
         async with locks[scope]:  # one message at a time per person
             thread = body.conversation_id or store.latest(scope) or new_conversation()
             try:
-                reply = await _turn(body, idempotency_key or None, scope, thread, lang)
+                reply = await _turn(body, idempotency_key or None, scope, thread, lang, deadline)
             except LLMUnavailableError as exc:
                 logger.warning("assistant unavailable: %s", exc)
                 return unavailable(str(exc), lang)
@@ -195,16 +197,19 @@ def create_app(
         return server(name, str(settings.servers[name]), token, settings.call_timeout_seconds)
 
     async def _connected(
-        stack: AsyncExitStack,
+        stack: AsyncExitStack, deadline: float
     ) -> tuple[dict[str, tuple[ServerSession, Tools]], list[str]]:
-        """The servers reached, with their tools, in order; and those out of reach."""
+        """The servers reached, with their tools, in order, before ``deadline``; and those out
+        of reach."""
         sessions: dict[str, tuple[ServerSession, Tools]] = {}
         unreachable: list[str] = []
         for name in settings.servers:
             try:
-                session = await stack.enter_async_context(_connection(name))
-                sessions[name] = (session, await session.tools())
-            except (ServerUnavailableError, MCPError) as exc:  # its tools could not be listed
+                # Listing changes nothing: a server still silent at the deadline is left out.
+                async with asyncio.timeout_at(deadline):
+                    session = await stack.enter_async_context(_connection(name))
+                    sessions[name] = (session, await session.tools())
+            except (ServerUnavailableError, MCPError, TimeoutError) as exc:  # tools not listed
                 logger.warning("server %s unavailable: %s", name, exc)
                 unreachable.append(name)
         if not sessions:
@@ -212,10 +217,10 @@ def create_app(
         return sessions, unreachable
 
     async def _turn(
-        body: ConversationIn, key: str | None, scope: str, thread: str, lang: str
+        body: ConversationIn, key: str | None, scope: str, thread: str, lang: str, deadline: float
     ) -> Reply:
         async with AsyncExitStack() as stack:
-            sessions, unreachable = await _connected(stack)
+            sessions, unreachable = await _connected(stack, deadline)
             for name in unreachable:
                 if thread.startswith(f"lia-{name}-"):  # its question: only it can apply the answer
                     raise ServerUnavailableError(f"{name} injoignable")
@@ -240,8 +245,9 @@ def create_app(
             model = chat(client, tools, store.model() or settings.llm_model, lang)
             history = store.history(scope, thread)
             try:
+                left = deadline - time.monotonic()  # of the message's budget
                 loop = ToolLoopAssistant(
-                    model, first=tools.first, budget_seconds=budget, language=lang
+                    model, first=tools.first, budget_seconds=left, language=lang
                 )
                 reply = await loop.reply(turn, history)
             except LLMUnavailableError as exc:

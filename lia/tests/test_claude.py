@@ -1,5 +1,6 @@
 """Claude as Lia's model: Anthropic's SDK against a scripted API (no network, no key)."""
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -164,6 +165,23 @@ async def test_the_person_is_told_why(failure: httpx2.Response | Exception, told
     with pytest.raises(LLMUnavailableError) as raised:
         await step(failure)
     assert str(raised.value) == told
+
+
+@pytest.mark.anyio
+async def test_the_time_given_runs_out() -> None:
+    """The loop's budget is spent, not Claude out of reach: the loop tells which."""
+
+    async def slow(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(1)
+        return message(text("Trop tard."))
+
+    transport = httpx2.MockTransport(slow)
+    client = AsyncAnthropic(
+        api_key="k", max_retries=0, http_client=DefaultAsyncHttpxClient(transport=transport)
+    )
+    chat = ClaudeChat(client, TOOLS, "claude-opus-5-5", **SHAPE)
+    with pytest.raises(TimeoutError):
+        await chat.step(chat.open([], "Salut"), 0.05)
 
 
 @pytest.mark.anyio

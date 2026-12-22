@@ -106,6 +106,16 @@ def test_out_of_time_interrupts_without_asking_the_model() -> None:
     assert turn.asked == [("list_places", 1), ("abort", "je manque de temps pour finir")]
 
 
+def test_a_model_call_cut_by_the_budget_interrupts() -> None:
+    """10 s left: the call gets them and takes longer. The person hears that time ran out, not
+    that Claude is out of reach."""
+    times = iter([0.0, CONVERSATION_BUDGET_SECONDS - 10])
+    turn = MemoryTurn()
+    reply = run(ScriptedChat(TimeoutError()), turn, clock=lambda: next(times))
+    assert reply["reply"] == "je manque de temps pour finir"
+    assert turn.asked == [("abort", "je manque de temps pour finir")]
+
+
 def test_a_refusal_or_an_outage_leaves_the_turn_unfinished() -> None:
     for step in (ModelTurn([], refused=True), LLMUnavailableError("LLM injoignable")):
         turn = MemoryTurn()

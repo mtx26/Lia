@@ -1,15 +1,22 @@
 """In-process MCP servers for Lia's tests: a fake Tempo that hands its questions over (the
 contract of Tempo 0.25: ``inbox``, ``start_review``, ``answer_question`` in a review, a button
 applied by ``start_turn``) or not (0.22), and plain servers. Lia talks to them with its real MCP
-client, in memory."""
+client, in memory or over real HTTP (``over_http``)."""
 
+import asyncio
+import contextlib
 import json
-from collections.abc import AsyncIterator, Callable
+import socket
+import threading
+import time
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import uvicorn
 from mcp import Client, types
 from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
 from lia.server import ServerSession, ServerUnavailableError, _single
 
@@ -204,3 +211,45 @@ def connecting(
             raise _single(name, group) from None
 
     return connect
+
+
+@contextlib.contextmanager
+def over_http(server: FakeTempo | Plain, trap: bytes = b"", hang: bool = False) -> Iterator[str]:
+    """``server`` over real HTTP, as Tempo serves it. A request holding ``trap`` never gets its
+    answer: the connection drops, or hangs (``hang``)."""
+    manager = StreamableHTTPSessionManager(app=server.server(), stateless=True, json_response=True)
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "lifespan":
+            await receive()
+            async with manager.run():
+                await send({"type": "lifespan.startup.complete"})
+                await receive()
+            await send({"type": "lifespan.shutdown.complete"})
+            return
+        message = await receive()
+        if trap and trap in message.get("body", b""):
+            if hang:
+                await asyncio.sleep(3)
+            return  # no answer: uvicorn closes the connection
+        given = [message]
+
+        async def again() -> Any:
+            return given.pop() if given else await receive()
+
+        await manager.handle_request(scope, again, send)
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    web = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical"))
+    thread = threading.Thread(target=web.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 15
+    while not web.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    try:
+        yield f"http://127.0.0.1:{port}/mcp"
+    finally:
+        web.should_exit = True
+        thread.join(timeout=10)

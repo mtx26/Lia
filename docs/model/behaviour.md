@@ -28,9 +28,10 @@ sequenceDiagram
 
     Assist->>HA: text, the card's conversation_id, user, language
     HA->>Lia: POST /v1/conversation, Idempotency-Key
-    Note over Lia: one message at a time per person. Thread: the card's, else the person's last, else a new one
+    Note over Lia: the budget starts (90 s by default). One message at a time per person. Thread: the card's, else the person's last, else a new one
     Lia->>Lead: list_tools
     Lia->>Other: list_tools
+    Note over Lia: a server still silent once the budget is spent is left out
     Lia->>Lead: start_turn(text, conversation_id, user_id, idempotency_key)
     alt a choice of the thread's question, or a key already answered
         Lead-->>Lia: lia/reply at once, no model
@@ -38,11 +39,15 @@ sequenceDiagram
         Lead-->>Lia: prompt, lia/turn
         Note over Lia: reads the thread's last LIA_HISTORY_MESSAGES messages
         loop each answer of the model
-            break less than 5 s of the budget left (90 s by default)
+            break less than 5 s of the budget left
                 Lia->>Lead: interrupt_turn(reason)
                 Lead-->>Lia: lia/reply
             end
             Lia->>Model: history, prompt, tools, results so far
+            break the budget runs out during the call
+                Lia->>Lead: interrupt_turn(reason)
+                Lead-->>Lia: lia/reply
+            end
             Model-->>Lia: tool calls, or a text
             break no tool call, or the answer cut
                 alt a text, not cut

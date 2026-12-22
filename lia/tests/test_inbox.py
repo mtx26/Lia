@@ -3,27 +3,20 @@ memory; the model scripted). A review reads only, proves what it advises, and gi
 notification per question; Tempo decides."""
 
 import asyncio
-import contextlib
-import socket
 import sqlite3
-import threading
-import time
-from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import httpx2
 import pytest
-import uvicorn
 from fastapi.testclient import TestClient
-from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
 from lia import app as lia_app
 from lia.app import create_app
 from lia.config import Settings
 from lia.loop import LLMUnavailableError, ModelTurn
-from tests.fake_tempo import FakeTempo, Plain, connecting
+from tests.fake_tempo import FakeTempo, Plain, connecting, over_http
 from tests.scripted import ScriptedChat, calls, says
 
 HA = "H" * 32
@@ -353,48 +346,6 @@ def test_a_failed_review_sends_nothing_and_the_others_go_on(tmp_path: Path, tool
     assert "interrupt_turn" not in told(tempo)
     tempo.fails = set()
     assert tags(inbox(client)) == ["lia-tempo-q2"]
-
-
-@contextlib.contextmanager
-def over_http(server: FakeTempo | Plain, trap: bytes = b"", hang: bool = False) -> Iterator[str]:
-    """``server`` over real HTTP, as Tempo serves it. A request holding ``trap`` never gets its
-    answer: the connection drops, or hangs (``hang``)."""
-    manager = StreamableHTTPSessionManager(app=server.server(), stateless=True, json_response=True)
-
-    async def app(scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "lifespan":
-            await receive()
-            async with manager.run():
-                await send({"type": "lifespan.startup.complete"})
-                await receive()
-            await send({"type": "lifespan.shutdown.complete"})
-            return
-        message = await receive()
-        if trap and trap in message.get("body", b""):
-            if hang:
-                await asyncio.sleep(3)
-            return  # no answer: uvicorn closes the connection
-        given = [message]
-
-        async def again() -> Any:
-            return given.pop() if given else await receive()
-
-        await manager.handle_request(scope, again, send)
-
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    web = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical"))
-    thread = threading.Thread(target=web.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 15
-    while not web.started and time.monotonic() < deadline:
-        time.sleep(0.02)
-    try:
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        web.should_exit = True
-        thread.join(timeout=10)
 
 
 def over_the_network(tmp_path: Path, chat: ScriptedChat, **urls: str) -> TestClient:
