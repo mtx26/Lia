@@ -45,17 +45,21 @@ sequenceDiagram
     HA->>Lia: POST /v1/inbox
     Lia->>Tempo: inbox
     Tempo-->>Lia: items not yet handed over
-    loop each item, one at a time
+    loop each item, one at a time, until the budget is spent
         Lia->>Tempo: start_review(item)
-        Tempo-->>Lia: prompt of a review turn, no person
-        Lia->>Model: prompt and read-only tools
-        Model-->>Lia: read calls
-        Lia->>Tempo: read tools marked lia/review
-        Model-->>Lia: answer_question(choice, proofs)
-        Note over Lia: each proof must appear word for word in a result of the turn
-        Lia->>Tempo: answer_question
-        Lia->>Tempo: end_turn, or interrupt_turn if the model cannot finish
-        Tempo-->>Lia: zero or one notification, tag lia-tempo-q1
+        alt no longer open, or nothing to advise
+            Tempo-->>Lia: lia/reply at once, zero or one notification
+        else open, with choices
+            Tempo-->>Lia: prompt of a review turn, no person
+            Lia->>Model: prompt, read tools and answer_question
+            Model-->>Lia: read calls
+            Lia->>Tempo: read tools marked lia/review
+            Model-->>Lia: answer_question(choice, proofs)
+            Note over Lia: each proof must appear word for word in a result of the turn
+            Lia->>Tempo: answer_question
+            Lia->>Tempo: end_turn, or interrupt_turn if the model cannot finish
+            Tempo-->>Lia: zero or one notification, tag lia-tempo-q1
+        end
     end
     Lia-->>HA: notify list
     HA->>Phone: notify.mobile_app_*, group questions, buttons in thread lia-tempo-q1
