@@ -31,47 +31,8 @@ The subject `questions` belongs to Lia alone. No other emitter sends it.
 
 ## The flow
 
-```mermaid
-sequenceDiagram
-    actor Person
-    participant Phone
-    participant TempoHA as Tempo integration
-    participant HA as Lia integration
-    participant Lia
-    participant Tempo as Tempo MCP server
-    participant Model as Claude
-
-    TempoHA->>HA: event lia_inbox
-    HA->>Lia: POST /v1/inbox
-    Lia->>Tempo: inbox
-    Tempo-->>Lia: items not yet handed over
-    loop each item, one at a time, until the budget is spent
-        Lia->>Tempo: start_review(item)
-        alt no longer open, or nothing to advise
-            Tempo-->>Lia: lia/reply at once, zero or one notification
-        else open, with choices
-            Tempo-->>Lia: prompt of a review turn, no person
-            Lia->>Model: prompt, read tools and answer_question
-            Model-->>Lia: read calls
-            Lia->>Tempo: read tools marked lia/review
-            Model-->>Lia: answer_question(choice, proofs)
-            Note over Lia: each proof must appear word for word in a result of the turn
-            Lia->>Tempo: answer_question
-            Lia->>Tempo: end_turn, or interrupt_turn if the model cannot finish
-            Tempo-->>Lia: zero or one notification, tag lia-tempo-q1
-        end
-    end
-    Lia-->>HA: notify list
-    HA->>Phone: notify.mobile_app_*, group questions, buttons in thread lia-tempo-q1
-    Person->>Phone: presses « Cours normal »
-    Phone->>HA: mobile_app_notification_action
-    HA->>Lia: POST /v1/conversation, text Cours normal, thread lia-tempo-q1, the person
-    Lia->>Tempo: start_turn(Cours normal) in thread lia-tempo-q1
-    Note over Tempo: exactly a choice of this question: applied, no model
-    Tempo-->>Lia: lia/reply at once, with a notification, same tag
-    Lia-->>HA: reply
-    HA->>Phone: notify.mobile_app_*, same tag, replaces the question
-```
+The sequence of a review, then of a press on a button, is in the dynamic model:
+[behaviour.md](model/behaviour.md#the-services-questions).
 
 « Répondre » is different: the text typed is an ordinary conversation with Lia in the same
 thread. A change is previewed and needs a « oui ».
