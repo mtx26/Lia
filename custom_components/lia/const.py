@@ -47,7 +47,30 @@ ACTION_EVENT: Final = "mobile_app_notification_action"
 ACTION_PREFIX: Final = "LIA_"
 """A button of a notification in a Lia thread: ``LIA_<nonce>_<index>_<thread>``
 (``notifications.py``)."""
-UNAVAILABLE: Final = "Lia ne peut pas répondre pour le moment. Réessaie dans un moment."
 LLM_UNAVAILABLE: Final = "llm_unavailable"
 """``error`` of a reply when Claude could not answer: the leading server kept nothing of the
 turn (a question's answer was not applied)."""
+
+TEXTS: Final[dict[str, dict[str, str]]] = {
+    "en": {
+        "not_understood": "Sorry, Lia did not understand this request.",
+        "auth": "The Lia token was rejected; re-authenticate the integration.",
+        "error": "Lia could not answer right now. Please try again later.",
+        "reply": "Reply",
+    },
+    "fr": {
+        "not_understood": "Désolé, Lia n'a pas compris cette demande.",
+        "auth": "Le jeton de Lia a été refusé ; ré-authentifiez l'intégration.",
+        "error": "Lia ne peut pas répondre pour le moment. Réessayez plus tard.",
+        "reply": "Répondre",
+    },
+}
+"""What the integration says itself, spoken or in a notification (not Home Assistant's
+interface, translated in ``translations/``)."""
+
+
+def texts(language: str | None) -> dict[str, str]:
+    """The texts in ``language`` (``fr``, ``en-US``…): its first part when there are texts in
+    it, else English, as Home Assistant does."""
+    first = (language or "").split("-")[0].lower()
+    return TEXTS.get(first, TEXTS["en"])

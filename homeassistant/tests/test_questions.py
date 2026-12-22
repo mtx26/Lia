@@ -18,7 +18,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 )
 from yarl import URL
 
-from custom_components.lia.const import DOMAIN, UNAVAILABLE
+from custom_components.lia.const import DOMAIN
 from custom_components.lia.notifications import parse_action, said, wire
 
 from .conftest import BASE, LLM_STATE, TOKEN, add_phone, calls, choose_phones
@@ -45,6 +45,13 @@ APPLIED = {
     "sujet": "questions",
     "data": {"tag": THREAD},
 }
+
+
+@pytest.fixture(autouse=True)
+def in_french(hass: HomeAssistant) -> None:
+    """Home Assistant in French, as at home: a press has no Assist language, Lia's own words
+    are in Home Assistant's."""
+    hass.config.language = "fr"
 
 
 def lia_answers(aioclient_mock: AiohttpClientMocker, **routes: Any) -> None:
@@ -223,7 +230,7 @@ async def test_a_button_is_said_to_lia_in_its_thread_and_the_answer_replaces_it(
     lia_answers(aioclient_mock, conversation=reply)
     await press(hass, button(sent[0], "Cours normal"))
     assert told(aioclient_mock) == [
-        {"text": "Cours normal", "conversation_id": THREAD, "user_id": "u1"}
+        {"text": "Cours normal", "conversation_id": THREAD, "user_id": "u1", "language": "fr"}
     ]
     assert [c.data for c in sent[1:]] == [
         {
@@ -243,7 +250,7 @@ async def test_reply_says_what_the_person_typed_and_only_that(
     await press(hass, button(note, "Répondre"), "  ")  # nothing typed: nothing said
     await press(hass, button(note, "Répondre"), " C'est un TP noté ")
     assert told(aioclient_mock) == [
-        {"text": "C'est un TP noté", "conversation_id": THREAD, "user_id": "u1"}
+        {"text": "C'est un TP noté", "conversation_id": THREAD, "user_id": "u1", "language": "fr"}
     ]
     assert TRAP not in str(told(aioclient_mock))
 
@@ -293,7 +300,9 @@ async def test_a_change_left_to_confirm_is_confirmed_on_the_phone(
     assert titles(sent[1]) == ["oui", "non", "Répondre"]
     lia_answers(aioclient_mock, conversation={"reply": "C'est fait."})
     await press(hass, button(sent[1], "oui"))
-    assert told(aioclient_mock) == [{"text": "oui", "conversation_id": THREAD, "user_id": "u1"}]
+    assert told(aioclient_mock) == [
+        {"text": "oui", "conversation_id": THREAD, "user_id": "u1", "language": "fr"}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -314,7 +323,10 @@ async def test_a_press_lia_cannot_answer_brings_the_question_back(
     for attempt in range(2):
         await press(hass, button(sent[attempt], "Cours normal"))
         assert len(sent) == attempt + 2
-        assert sent[-1].data["title"] == UNAVAILABLE
+        assert (
+            sent[-1].data["title"]
+            == "Lia ne peut pas répondre pour le moment. Réessayez plus tard."
+        )
         assert sent[-1].data["message"] == QUESTION["message"]
         assert sent[-1].data["data"]["tag"] == THREAD
         assert sent[-1].data["data"]["push"] == {"interruption-level": "passive"}
@@ -322,6 +334,26 @@ async def test_a_press_lia_cannot_answer_brings_the_question_back(
     lia_answers(aioclient_mock, conversation={"reply": "Noté.", "notify": [APPLIED]})
     await press(hass, button(sent[-1], "Cours normal"))
     assert [said["text"] for said in told(aioclient_mock)] == ["Cours normal"]
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+async def test_lia_s_own_words_on_the_phone_in_home_assistant_s_language(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    language: str,
+) -> None:
+    """Its own button and the title when it cannot answer; English for a language without
+    texts. The server's buttons stay as it wrote them."""
+    hass.config.language = language
+    sent = await asked(hass, aioclient_mock)
+    lia_answers(aioclient_mock, conversation={"reply": "Which course?", "notify": []})
+    await press(hass, button(sent[0], "Examen"))
+    assert told(aioclient_mock)[0]["language"] == language
+    assert titles(sent[1]) == ["Reply"]
+    lia_answers(aioclient_mock, conversation=503)
+    await press(hass, button(sent[1], "Reply"), "Chemistry")
+    assert sent[2].data["title"] == "Lia could not answer right now. Please try again later."
 
 
 async def test_a_button_of_a_replaced_notification_says_nothing(

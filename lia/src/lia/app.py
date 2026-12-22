@@ -5,7 +5,8 @@
   person's conversations, model). An ``Idempotency-Key`` is relayed to the server, which keeps
   the reply with its effects: same key, same reply; another message, 409. When Claude is
   unavailable the reply says so and nothing was changed, unless a plain call did (then the reply
-  says so too, with its servers and notifications); when the server is unreachable, 503.
+  says so too, with its servers and notifications); when the server is unreachable, 503. What
+  Lia says itself is in the message's ``language`` (``texts``).
   The reply is the server's, with ``servers``: the servers of the turn (Home Assistant tells
   their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Claude model in use and the models the API key may use
@@ -43,7 +44,7 @@ from mcp import MCPError
 from pydantic import BaseModel, ConfigDict, Field
 
 from lia import __version__
-from lia.claude import NO_KEY, ClaudeChat, build_client, list_models, probe
+from lia.claude import ClaudeChat, build_client, list_models, probe
 from lia.config import Settings
 from lia.loop import (
     ChatModel,
@@ -66,12 +67,15 @@ from lia.server import (
     shown,
 )
 from lia.store import Store, new_conversation, user_scope
+from lia.texts import DEFAULT, language, say
 
 logger = logging.getLogger(__name__)
 LIST_TTL_SECONDS = 3600
 PROBE_SECONDS = 20.0
 NAME_LENGTH = 100
 """Longest conversation and user identifiers."""
+LANGUAGE_LENGTH = 35
+"""Longest language tag (BCP 47's)."""
 
 Connect = Callable[[str, str, str, float], AbstractAsyncContextManager[ServerSession]]
 
@@ -83,6 +87,8 @@ class ConversationIn(BaseModel):
     conversation_id: str | None = Field(default=None, min_length=1, max_length=NAME_LENGTH)
     # The Home Assistant user; without one, the server's default user.
     user_id: str | None = Field(default=None, min_length=1, max_length=NAME_LENGTH)
+    # Assist's language (``fr``, ``en-US``): the one of what Lia says itself (``texts``).
+    language: str | None = Field(default=None, min_length=1, max_length=LANGUAGE_LENGTH)
 
 
 class ModelChoice(BaseModel):
@@ -107,13 +113,12 @@ def _answer(reply: Reply) -> tuple[str, list[Any] | None]:
     return str(reply["reply"]), reply.get("display")
 
 
-def unavailable(reason: str, *, changed: bool = False) -> Reply:
-    """Claude could not answer, the user is told so: nothing was changed, unless a plain call
-    did before (the leading server keeps nothing of an unfinished turn)."""
-    done = "Une partie de la demande a déjà été faite" if changed else "Rien n'a été modifié"
+def unavailable(reason: str, lang: str, *, changed: bool = False) -> Reply:
+    """Claude could not answer, the user is told so in ``lang``: nothing was changed, unless a
+    plain call did before (the leading server keeps nothing of an unfinished turn)."""
+    done = say(lang, "partly_done" if changed else "nothing_changed")
     return {
-        "reply": f"Je ne peux pas traiter la demande pour l'instant : {reason}. {done} ; "
-        "réessayez dans un moment.",
+        "reply": say(lang, "unavailable", reason=reason, done=done),
         "used_llm": False,
         "operations": [],
         "changed": changed,
@@ -127,11 +132,11 @@ def create_app(
     *,
     claude: Any | None = None,
     server: Connect = connect,
-    chat: Callable[[Any, Tools, str], ChatModel] | None = None,
+    chat: Callable[[Any, Tools, str, str], ChatModel] | None = None,
 ) -> FastAPI:
     """Lia's app; ``claude`` (a client of its API) defaults to the one of ``settings``, ``chat``
-    builds the model of a message (client, the server's tools, model name), Claude's by
-    default."""
+    builds the model of a message (client, the server's tools, model name, the person's
+    language), Claude's by default."""
     app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(
@@ -170,13 +175,14 @@ def create_app(
         body: ConversationIn, idempotency_key: Annotated[str | None, Header()] = None
     ) -> Reply:
         scope = user_scope(body.user_id)
+        lang = language(body.language)
         async with locks[scope]:  # one message at a time per person
             thread = body.conversation_id or store.latest(scope) or new_conversation()
             try:
-                reply = await _turn(body, idempotency_key or None, scope, thread)
+                reply = await _turn(body, idempotency_key or None, scope, thread, lang)
             except LLMUnavailableError as exc:
                 logger.warning("assistant unavailable: %s", exc)
-                return unavailable(str(exc))
+                return unavailable(str(exc), lang)
             except KeyReusedError as exc:
                 raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
             except ServerUnavailableError as exc:
@@ -205,7 +211,9 @@ def create_app(
             raise ServerUnavailableError(", ".join(unreachable) + " injoignable")
         return sessions, unreachable
 
-    async def _turn(body: ConversationIn, key: str | None, scope: str, thread: str) -> Reply:
+    async def _turn(
+        body: ConversationIn, key: str | None, scope: str, thread: str, lang: str
+    ) -> Reply:
         async with AsyncExitStack() as stack:
             sessions, unreachable = await _connected(stack)
             for name in unreachable:
@@ -227,18 +235,20 @@ def create_app(
                     return reply
                 lead = started
             if client is None:
-                raise LLMUnavailableError(NO_KEY)
-            turn = Message(body.text, lead, plain_tools(sessions, leads))
-            model = chat(client, tools, store.model() or settings.llm_model)
+                raise LLMUnavailableError(say(lang, "no_key"))
+            turn = Message(body.text, lead, plain_tools(sessions, leads), language=lang)
+            model = chat(client, tools, store.model() or settings.llm_model, lang)
             history = store.history(scope, thread)
             try:
-                loop = ToolLoopAssistant(model, first=tools.first, budget_seconds=budget)
+                loop = ToolLoopAssistant(
+                    model, first=tools.first, budget_seconds=budget, language=lang
+                )
                 reply = await loop.reply(turn, history)
             except LLMUnavailableError as exc:
                 if not turn.changed:
                     raise
                 logger.warning("assistant unavailable after a change: %s", exc)
-                return turn.shown(unavailable(str(exc), changed=True))
+                return turn.shown(unavailable(str(exc), lang, changed=True))
         store.remember(scope, thread, body.text, *_answer(reply))
         return reply
 
@@ -333,9 +343,10 @@ def create_app(
     async def _reviewed(turn: Message, tools: Tools) -> Reply:
         """The review's reply; when the model cannot finish (Claude unavailable, out of time,
         an error), the turn is interrupted: the server sends its question as it is."""
+        # No person, so no language: the reasons in Lia's default one (nobody hears them).
         if client is None:
-            return await turn.abort(NO_KEY)
-        model = chat(client, tools, store.model() or settings.llm_model)
+            return await turn.abort(say(DEFAULT, "no_key"))
+        model = chat(client, tools, store.model() or settings.llm_model, DEFAULT)
         try:
             loop = ToolLoopAssistant(model, first=tools.first, budget_seconds=budget)
             return await loop.reply(turn, [])

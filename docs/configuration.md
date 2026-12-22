@@ -48,6 +48,24 @@ Reviews may call `moodle_deadlines` from moodlebox: a read of the person's deadl
 
 Run one replica only. Lia allows one message at a time per person with a lock in memory.
 
+## Language
+
+No setting. What Lia says itself is in French or English:
+
+| Text | Language |
+|---|---|
+| The server's reply when Claude is unavailable or a turn cannot finish | The message's `language`, Assist's ([api.md](api.md#post-v1conversation)). |
+| The agent's errors | Assist's language. |
+| Lia's own words in a notification: its « Reply » button, its title when Lia cannot answer | Home Assistant's language (Settings → System → General). |
+| Lia's card | The person's language (their profile). |
+
+The first part of the language counts (`fr` of `fr-BE`). Another language gets English, as Home
+Assistant does. A message without `language`, from an integration that does not send it yet,
+gets French, as before.
+
+The prompt (`LIA_SYSTEM_PROMPT`) and the services' replies are not translated. A home in another
+language writes its own prompt.
+
 ## Home Assistant's devices
 
 Home Assistant serves MCP itself (integration *Model Context Protocol Server*). Its Assist API

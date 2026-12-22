@@ -21,6 +21,7 @@ Body, no other field allowed:
 | `text` | yes | The person's words. |
 | `conversation_id` | no | The conversation, up to 100 characters. Without it: the person's last conversation (never a question's thread), or a new one. |
 | `user_id` | no | The Home Assistant user. Without it: one shared set of conversations and the server's default user. |
+| `language` | no | Assist's language, such as `fr` or `en-US`, up to 35 characters. What Lia says itself is in it ([configuration.md](configuration.md#language)). |
 
 Header `Idempotency-Key` (optional) goes to the leading server, which keeps the reply with its
 effects. The same key gives the same reply. The same key with another message gives `409`.

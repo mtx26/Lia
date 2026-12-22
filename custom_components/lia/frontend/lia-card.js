@@ -11,6 +11,38 @@
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
 
+// The card's own words, in the person's language (their profile's, hass.locale): those of its
+// first part (« fr » of « fr-BE »), else English, as Home Assistant does.
+const TEXTS = {
+  en: {
+    new: "New",
+    newConversation: "New conversation",
+    message: "Message to Lia",
+    placeholder: "Write to Lia…",
+    send: "Send",
+    failed: "Lia: ",
+    title: "Title",
+    agent: "Conversation agent",
+    description: "Conversations with Lia and what the services show in them.",
+  },
+  fr: {
+    new: "Nouvelle",
+    newConversation: "Nouvelle conversation",
+    message: "Message à Lia",
+    placeholder: "Écrire à Lia…",
+    send: "Envoyer",
+    failed: "Lia : ",
+    title: "Titre",
+    agent: "Agent de conversation",
+    description: "Les conversations avec Lia et ce que les services y montrent.",
+  },
+};
+
+// Without hass (the card picker, the editor), the page's language: Home Assistant sets it.
+function texts(language = document.documentElement.lang) {
+  return TEXTS[String(language || "").split("-")[0].toLowerCase()] || TEXTS.en;
+}
+
 // Messages sent and not answered yet, by conversation (Lia keeps a message with its answer):
 // they outlive the card, which a page change recreates, while the page stays open.
 const pending = new Map();
@@ -33,6 +65,7 @@ class LiaCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._translate();
     for (const element of this._elements) element.hass = hass;
     if (!this._opened) {
       this._opened = true;
@@ -83,7 +116,7 @@ class LiaCard extends HTMLElement {
     if (select !== this._select) return;
     const options = conversations.map(({ id, title }) => new Option(title || "…", id));
     if (!conversations.some(({ id }) => id === this._conversationId)) {
-      options.unshift(new Option("Nouvelle conversation", this._conversationId));
+      options.unshift(new Option(this._texts.newConversation, this._conversationId));
     }
     select.replaceChildren(...options);
     select.value = this._conversationId;
@@ -119,7 +152,10 @@ class LiaCard extends HTMLElement {
         { name: "title", selector: { text: {} } },
         { name: "agent_id", selector: { entity: { domain: "conversation" } } },
       ],
-      computeLabel: (field) => ({ title: "Titre", agent_id: "Agent de conversation" })[field.name],
+      computeLabel: (field) => {
+        const words = texts();
+        return { title: words.title, agent_id: words.agent }[field.name];
+      },
     };
   }
 
@@ -161,7 +197,8 @@ class LiaCard extends HTMLElement {
       this._list(); // its title, or its place first
     } catch (err) {
       if (conversationId !== this._conversationId) return;
-      this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
+      const text = `${this._texts.failed}${err?.message || err}`;
+      this._add({ role: "error", text, display: [] });
     } finally {
       this._answering.delete(request);
       this._setBusy(false);
@@ -233,6 +270,19 @@ class LiaCard extends HTMLElement {
     this._card.classList.toggle("busy", busy);
   }
 
+  // The card's words in the person's language, again when they change it.
+  _translate() {
+    const words = texts(this._hass?.locale?.language);
+    if (words === this._texts) return;
+    this._texts = words;
+    const button = this.shadowRoot.querySelector("button.new");
+    button.textContent = words.new;
+    button.title = words.newConversation;
+    this._input.setAttribute("aria-label", words.message);
+    this._input.placeholder = words.placeholder;
+    this._sendButton.textContent = words.send;
+  }
+
   _build() {
     this.shadowRoot.innerHTML = `
       <style>
@@ -281,13 +331,12 @@ class LiaCard extends HTMLElement {
         <header>
           <span class="title"></span>
           <select aria-label="Conversation"></select>
-          <button class="new" type="button" title="Nouvelle conversation">Nouvelle</button>
+          <button class="new" type="button"></button>
         </header>
         <div class="log" role="log" aria-live="polite"></div>
         <form>
-          <input type="text" autocomplete="off" aria-label="Message à Lia"
-            placeholder="Écrire à Lia…">
-          <button type="submit">Envoyer</button>
+          <input type="text" autocomplete="off">
+          <button type="submit"></button>
         </form>
       </div>`;
     this._card = this.shadowRoot.querySelector(".card");
@@ -300,6 +349,8 @@ class LiaCard extends HTMLElement {
     this._log = this.shadowRoot.querySelector(".log");
     this._input = this.shadowRoot.querySelector("input");
     this._sendButton = this.shadowRoot.querySelector("form button");
+    this._texts = null;
+    this._translate();
     this.shadowRoot.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();
       const text = this._input.value;
@@ -315,7 +366,7 @@ if (!window.customCards.some((card) => card.type === "lia-card")) {
   window.customCards.push({
     type: "lia-card",
     name: "Lia",
-    description: "Les conversations avec Lia et ce que les services y montrent.",
+    description: texts().description,
     preview: true,
     documentationURL: "https://github.com/mtx26/maison#home-assistant-integration",
   });

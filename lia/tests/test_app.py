@@ -79,6 +79,34 @@ def test_without_claude_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
     assert NoTurn.started[-1][1] == "lia-b"
 
 
+@pytest.mark.parametrize(
+    ("language", "told"),
+    [
+        (None, "Je ne peux pas traiter la demande pour l'instant : clé de l'API Claude absente. "),
+        (
+            "fr-FR",
+            "Je ne peux pas traiter la demande pour l'instant : clé de l'API Claude absente.",
+        ),
+        ("en-US", "I can't handle the request right now: the Claude API key is missing. Nothing "),
+        ("de", "I can't handle the request right now: the Claude API key is missing."),
+    ],
+)
+def test_lia_s_own_words_in_assist_s_language(
+    tmp_path: Path, language: str | None, told: str
+) -> None:
+    lia = client(tmp_path)
+    auth = {"Authorization": f"Bearer {HA}"}
+    body = {"text": "salut"} | ({"language": language} if language else {})
+    assert lia.post("/v1/conversation", json=body, headers=auth).json()["reply"].startswith(told)
+
+
+@pytest.mark.parametrize("language", ["", "x" * 36])
+def test_a_language_tag_too_short_or_too_long(tmp_path: Path, language: str) -> None:
+    auth = {"Authorization": f"Bearer {HA}"}
+    body = {"text": "salut", "language": language}
+    assert client(tmp_path).post("/v1/conversation", json=body, headers=auth).status_code == 422
+
+
 def test_servers_each_with_its_token(tmp_path: Path) -> None:
     """At least one MCP server, each with its token."""
     with pytest.raises(ValidationError, match="at least one"):

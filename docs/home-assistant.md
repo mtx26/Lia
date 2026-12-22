@@ -17,7 +17,7 @@ No button, service or form changes a service's data. The conversation is the onl
 
 | Behaviour | Detail |
 |---|---|
-| Each message | `POST /v1/conversation` with an idempotency key. One retry on a dropped connection, same key. Waits Lia's budget (`budget_seconds` of `GET /v1/llm`, read at start and with the options) plus 60 s: 150 s by default. |
+| Each message | `POST /v1/conversation` with an idempotency key and Assist's language. One retry on a dropped connection, same key. Waits Lia's budget (`budget_seconds` of `GET /v1/llm`, read at start and with the options) plus 60 s: 150 s by default. |
 | Conversation | The card's id (`lia-…`). Assist's dialog sends none, so Lia continues the person's last conversation. |
 | Listening again | After each reply (not after an error), a voice assistant opens the microphone again, without the wake word: Assist alone would do it only after a « ? ». Option `listen_again`, on by default; off, Assist decides. |
 | After each reply | Fires `lia_reply` with `servers` (the servers of the turn) and `reply` (Lia's response). Each service's integration acts on its own, such as Tempo's, which refreshes its entities. |
@@ -83,7 +83,8 @@ Lia's card is `custom:lia-card`. The integration serves it on every dashboard
 
 | Behaviour | Detail |
 |---|---|
-| Conversations | A list (websocket `lia/conversations`) and a « Nouvelle » button. |
+| Conversations | A list (websocket `lia/conversations`) and a button for a new one. |
+| Words | In the person's language: French or English ([configuration.md](configuration.md#language)). |
 | Messages | Every message of the open conversation with its blocks (websocket `lia/history`). Assist's dialog shows none. |
 | Which conversation opens | The one in the page address (`?conversation=<id>`, the link of a notification), else the last one used. |
 | A message being answered | Stays shown, with its answer when it comes, when the card is recreated on the same page. |

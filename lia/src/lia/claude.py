@@ -32,12 +32,10 @@ from anthropic.types.beta import (
 from lia.config import Effort, Settings
 from lia.loop import LLMUnavailableError, ModelTurn, ToolCall, dump_result
 from lia.server import Tools
+from lia.texts import DEFAULT, say
 
 logger = logging.getLogger(__name__)
 
-NO_KEY = "clé de l'API Claude absente"
-DENIED = "accès à l'API Claude refusé (clé)"
-NO_CREDIT = "crédit ou plafond de l'API Claude épuisé"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -136,10 +134,19 @@ class ClaudeChat:
     """The model of one message: the server's instructions and tools, the model chosen."""
 
     def __init__(
-        self, client: AsyncAnthropic, tools: Tools, model: str, *, effort: Effort, max_tokens: int
+        self,
+        client: AsyncAnthropic,
+        tools: Tools,
+        model: str,
+        language: str = DEFAULT,
+        *,
+        effort: Effort,
+        max_tokens: int,
     ) -> None:
         self._client = client
         self._model = model
+        self._language = language
+        """Of the reasons the person hears (``texts.language``)."""
         self._effort = effort
         self._max_tokens = max_tokens
         # In the server's order: every message starts with the same tools and instructions,
@@ -178,17 +185,19 @@ class ClaudeChat:
                     max_tokens=self._max_tokens,
                 )
         except (AuthenticationError, PermissionDeniedError) as exc:
-            raise LLMUnavailableError(DENIED) from exc
+            raise LLMUnavailableError(say(self._language, "denied")) from exc
         except (PaymentRequiredError, EnforcedSpendLimitReachedError) as exc:
-            raise LLMUnavailableError(NO_CREDIT) from exc
+            raise LLMUnavailableError(say(self._language, "no_credit")) from exc
         except RateLimitError as exc:
-            raise LLMUnavailableError("quota LLM atteint") from exc
+            raise LLMUnavailableError(say(self._language, "rate_limited")) from exc
         except APIStatusError as exc:
             # Its message names the cause (a credit too low, for example), never the request.
             logger.warning("llm error %s %s: %s", exc.status_code, exc.request_id, exc.message)
-            raise LLMUnavailableError(f"erreur LLM {exc.status_code}") from exc
+            raise LLMUnavailableError(
+                say(self._language, "llm_error", status=exc.status_code)
+            ) from exc
         except (APIConnectionError, TimeoutError) as exc:
-            raise LLMUnavailableError("LLM injoignable") from exc
+            raise LLMUnavailableError(say(self._language, "unreachable")) from exc
         log_usage("conversation", response, started)
         if response.stop_reason == "refusal":
             return ModelTurn([], refused=True)

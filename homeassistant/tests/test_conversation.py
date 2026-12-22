@@ -19,7 +19,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.lia.const import CONF_LISTEN_AGAIN
+from custom_components.lia.const import CONF_LISTEN_AGAIN, texts
 
 from .conftest import BASE, LLM_STATE, add_phone, calls, choose_phones
 
@@ -54,8 +54,9 @@ async def test_the_reply_is_spoken_and_its_servers_told(
     assert response.response_type is intent.IntentResponseType.ACTION_DONE
     assert response.speech["plain"]["speech"] == "Tâche ajoutée."
     sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
-    # Assist's dialog (a ULID): no conversation, Lia continues the person's last one.
-    assert sent[2] == {"text": "message"}
+    # Assist's dialog (a ULID): no conversation, Lia continues the person's last one. Assist's
+    # language: Lia says its own words in it.
+    assert sent[2] == {"text": "message", "language": "fr"}
     assert sent[3]["Idempotency-Key"]
     assert [e.data for e in events] == [{"servers": ["planner"], "reply": answer}]
 
@@ -195,6 +196,7 @@ async def test_not_understood(
     [
         (401, "en", "The Lia token was rejected"),
         (500, "en", "Lia could not answer right now"),
+        (500, "de", "Lia could not answer right now"),
         (503, "fr", "Lia ne peut pas répondre pour le moment"),
     ],
 )
@@ -211,6 +213,16 @@ async def test_errors(
     response = await _converse(hass, "x", language=language)
     assert response.response_type is intent.IntentResponseType.ERROR
     assert response.speech["plain"]["speech"].startswith(expected)
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [(None, "en"), ("fr", "fr"), ("fr-BE", "fr"), ("EN-us", "en"), ("de", "en"), ("frr", "en")],
+)
+def test_the_integration_s_own_words_in_a_language(language: str | None, expected: str) -> None:
+    """Those of its first part, else English, as Home Assistant does."""
+    assert texts(language) == texts(expected)
+    assert texts("fr") != texts("en")
 
 
 async def test_error_details_not_spoken(
@@ -240,7 +252,7 @@ async def test_the_conversation_of_lia_s_card_is_sent(
     )
     assert result.conversation_id == "lia-0a1b"
     sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
-    assert sent[2] == {"text": "message", "conversation_id": "lia-0a1b"}
+    assert sent[2] == {"text": "message", "conversation_id": "lia-0a1b", "language": "fr"}
 
 
 async def test_the_person_speaking_is_sent(
@@ -253,7 +265,7 @@ async def test_the_person_speaking_is_sent(
         hass, "message", None, Context(user_id="u2"), language="fr", agent_id=AGENT
     )
     sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
-    assert sent[2] == {"text": "message", "user_id": "u2"}
+    assert sent[2] == {"text": "message", "user_id": "u2", "language": "fr"}
 
 
 async def test_the_notifications_go_to_the_phone_once_in_the_app_format(

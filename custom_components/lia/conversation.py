@@ -22,23 +22,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import LiaConfigEntry
 from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import CONF_LISTEN_AGAIN, CONVERSATION_PREFIX, DOMAIN, LOGGER
+from .const import CONF_LISTEN_AGAIN, CONVERSATION_PREFIX, DOMAIN, LOGGER, texts
 from .notifications import deliver
 
 PARALLEL_UPDATES = 1
-
-MESSAGES: dict[str, dict[str, str]] = {
-    "en": {
-        "not_understood": "Sorry, Lia did not understand this request.",
-        "auth": "The Lia token was rejected; re-authenticate the integration.",
-        "error": "Lia could not answer right now. Please try again later.",
-    },
-    "fr": {
-        "not_understood": "Désolé, Lia n'a pas compris cette demande.",
-        "auth": "Le jeton de Lia a été refusé ; ré-authentifiez l'intégration.",
-        "error": "Lia ne peut pas répondre pour le moment. Réessayez plus tard.",
-    },
-}
 
 
 def lia_conversation(conversation_id: str) -> str | None:
@@ -46,10 +33,6 @@ def lia_conversation(conversation_id: str) -> str | None:
     Assist's dialog (a new ULID each time it opens), which continues the person's last
     conversation."""
     return conversation_id if conversation_id.startswith(CONVERSATION_PREFIX) else None
-
-
-def _messages(language: str | None) -> dict[str, str]:
-    return MESSAGES["fr"] if (language or "").lower().startswith("fr") else MESSAGES["en"]
 
 
 async def async_setup_entry(
@@ -92,22 +75,23 @@ class LiaConversationEntity(conversation.ConversationEntity):
         chat_log: conversation.ChatLog,
     ) -> conversation.ConversationResult:
         """Send the text to /v1/conversation and speak the reply."""
-        texts = _messages(user_input.language)
+        said = texts(user_input.language)
         try:
             result = await self._client.conversation(
                 user_input.text,
                 lia_conversation(chat_log.conversation_id),
                 user_id=user_input.context.user_id,
+                language=user_input.language,
             )
         except LiaAuthError:
             LOGGER.warning("Lia rejected the token during a conversation request")
-            return self._error(user_input, chat_log, texts["auth"])
+            return self._error(user_input, chat_log, said["auth"])
         except LiaError as err:
             # Details (status, message, URLs) go to the log only, never to speech.
             LOGGER.warning("Lia conversation request failed: %s", err)
-            return self._error(user_input, chat_log, texts["error"])
+            return self._error(user_input, chat_log, said["error"])
 
-        summary = str(result.get("reply") or "").strip() or texts["not_understood"]
+        summary = str(result.get("reply") or "").strip() or said["not_understood"]
         await deliver(self.hass, self._entry, result, user_input.context)
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)
