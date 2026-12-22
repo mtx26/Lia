@@ -13,7 +13,7 @@ from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 import custom_components.lia as lia
@@ -73,6 +73,7 @@ async def test_the_card_gets_a_clean_error_while_lia_is_away(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
     init_integration: MockConfigEntry,
+    hass_admin_user: MockUser,
     caplog: pytest.LogCaptureFixture,
     loaded: bool,
 ) -> None:
@@ -82,9 +83,9 @@ async def test_the_card_gets_a_clean_error_while_lia_is_away(
         assert await hass.config_entries.async_unload(init_integration.entry_id)
     sent: list[dict[str, Any]] = []
     connection = ActiveConnection(
-        logging.getLogger("test"), hass, sent.append, Mock(id="ha-user"), Mock()
+        logging.getLogger("test"), hass, sent.append, hass_admin_user, Mock()
     )
     connection.async_handle({"id": 1, "type": "lia/history"})
     await hass.async_block_till_done()
     assert [m["error"]["code"] for m in sent] == ["home_assistant_error"]
-    assert "Traceback" not in caplog.text
+    assert "Error handling message" in caplog.text and "Traceback" not in caplog.text
