@@ -75,6 +75,7 @@ The repository holds no secret and no personal value.
 | [Notification buttons](docs/notification-buttons.md) | Reference |
 | [Import an earlier history](docs/import-history.md) | How-to |
 | [Develop, test and release](docs/development.md) | How-to |
+| [Software model](docs/model/README.md) | Model |
 
 ## Support
 

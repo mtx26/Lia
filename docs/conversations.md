@@ -22,6 +22,9 @@ server then uses its default user.
 The conversation is also the thread at the server. A request waiting for an answer is answered
 in the conversation where it was asked, not in another.
 
+The sequence of a message, from Assist to the servers and back, is in the dynamic model:
+[behaviour.md](model/behaviour.md#a-message).
+
 ## What the model remembers
 
 | Rule | Value |
