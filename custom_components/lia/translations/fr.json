@@ -74,6 +74,40 @@
     },
     "cannot_connect": {
       "message": "Lia est injoignable : {error}"
+    },
+    "not_loaded": {
+      "message": "Lia n'est pas chargée : ses boutons ne répondraient pas."
+    },
+    "no_answer": {
+      "message": "Aucun bouton ne répond à Lia : il faut un bouton avec un titre et sans action propre."
+    }
+  },
+  "services": {
+    "buttons": {
+      "name": "Boutons qui répondent à Lia",
+      "description": "Donne aux boutons d'une notification envoyée par une autre intégration les actions qui répondent dans un fil de Lia. Renvoie les boutons à mettre dans la notification.",
+      "fields": {
+        "thread": {
+          "name": "Fil",
+          "description": "Le fil de Lia où un appui répond (lia-…), celui de la question."
+        },
+        "subject": {
+          "name": "Sujet",
+          "description": "Le sujet (groupe) de la question si Lia la renvoie elle-même."
+        },
+        "message": {
+          "name": "Question",
+          "description": "Le texte de la question, renvoyé par Lia si elle ne peut pas répondre à un appui."
+        },
+        "title": {
+          "name": "Titre",
+          "description": "Le titre de la question."
+        },
+        "actions": {
+          "name": "Boutons",
+          "description": "Les boutons, au format de l'app Companion : {\"title\": …} pour une réponse fixe, avec \"behavior\": \"textInput\" pour une réponse libre."
+        }
+      }
     }
   }
 }

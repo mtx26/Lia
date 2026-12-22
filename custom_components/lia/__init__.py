@@ -5,7 +5,7 @@ the services of the home through their MCP servers. This integration provides th
 and the choice of the Claude model; each service keeps its own integration (entities, display)
 and listens to the ``lia_reply`` event. The services' questions reach the person through it:
 Lia reviews them on ``lia_inbox`` and the buttons of their notifications answer Lia
-(``questions.py``).
+(``questions.py``); ``lia.buttons`` gives another integration's notification such buttons.
 """
 
 from __future__ import annotations
@@ -21,22 +21,37 @@ from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, websocket_command
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL, Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    ServiceValidationError,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import ACTION_EVENT, CARD_URL, DOMAIN, EVENT_INBOX
-from .notifications import BUTTONS, Buttons
+from .const import ACTION_EVENT, CARD_URL, CONVERSATION_PREFIX, DOMAIN, EVENT_INBOX
+from .notifications import BUTTONS, Buttons, wire_elsewhere
 from .questions import Inbox, Presses
 
 PLATFORMS: list[Platform] = [Platform.CONVERSATION]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type LiaConfigEntry = ConfigEntry[LiaApiClient]
+
+SERVICE_BUTTONS = "buttons"
+BUTTONS_SCHEMA = vol.Schema(
+    {
+        vol.Required("thread"): vol.All(cv.string, vol.Match(rf"^{CONVERSATION_PREFIX}.")),
+        vol.Required("subject"): cv.string,
+        vol.Required("message"): cv.string,
+        vol.Optional("title"): cv.string,
+        vol.Required("actions"): vol.All(cv.ensure_list, [dict]),
+    }
+)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -48,6 +63,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     add_extra_js_url(hass, CARD_URL)
     async_register_command(hass, ws_conversations)
     async_register_command(hass, ws_history)
+
+    async def buttons(call: ServiceCall) -> ServiceResponse:
+        """Buttons another integration puts on its own notification: they answer in a Lia
+        thread, as Lia's own do (``notifications.wire_elsewhere``)."""
+        kept = hass.data.get(BUTTONS)
+        if kept is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_loaded")
+        wired = wire_elsewhere(dict(call.data))
+        if wired is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_answer")
+        thread, note = wired
+        await kept.async_keep(thread, note)
+        return {"actions": note["data"]["actions"]}
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_BUTTONS, buttons, BUTTONS_SCHEMA, SupportsResponse.ONLY
+    )
     return True
 
 

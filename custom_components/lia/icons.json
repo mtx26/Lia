@@ -5,5 +5,10 @@
         "default": "mdi:message-text"
       }
     }
+  },
+  "services": {
+    "buttons": {
+      "service": "mdi:gesture-tap-button"
+    }
   }
 }

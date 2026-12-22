@@ -18,6 +18,10 @@ text may quote imported content (an agenda, an e-mail) that must not speak in th
 
 The nonce is new for each notification: an older one still on a phone (offline, or a second
 phone) has other buttons, or the same ones about something else; pressing it says nothing.
+
+Another integration may send a notification of its own (its own tag) whose buttons answer in a
+Lia thread: the service ``lia.buttons`` wires them the same way and keeps them
+(``wire_elsewhere``), and the integration puts the actions returned in its notification.
 """
 
 from __future__ import annotations
@@ -97,9 +101,26 @@ def said(note: dict[str, Any] | None, pressed: str, reply_text: Any) -> str | No
     return None
 
 
+def wire_elsewhere(request: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The thread and the notification Lia keeps for buttons another integration puts on a
+    notification of its own (``lia.buttons``: ``thread``, ``subject``, ``message``, ``title``,
+    ``actions``). Marked ``elsewhere``: the integration shows the outcome of a press. The
+    question and subject are kept for when Lia cannot answer: the press took the notification
+    off the phone, Lia sends the question again in its thread. None without a button that
+    answers."""
+    wired = wire({"tag": request["thread"], "actions": request["actions"]})
+    if wired is None or not any(_answers(action) for action in wired[1]["actions"]):
+        return None
+    thread, data = wired
+    note = {"message": request["message"], "sujet": request["subject"], "data": data}
+    if "title" in request:
+        note["title"] = request["title"]
+    return thread, note | {"elsewhere": True}
+
+
 class Buttons:
-    """The last notification with buttons of each Lia thread, as sent. Saved: a press can come
-    after a restart."""
+    """The last notification with buttons of each Lia thread, as sent (by Lia, or by another
+    integration: ``wire_elsewhere``). Saved: a press can come after a restart."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize the store."""
@@ -124,6 +145,11 @@ class Buttons:
             while len(self._notes) > KEPT_THREADS:
                 del self._notes[next(iter(self._notes))]
         await self._store.async_save(self._notes)
+
+    async def async_forget(self, thread: str) -> None:
+        """Forget the buttons of ``thread``: a press used them up."""
+        if self._notes.pop(thread, None) is not None:
+            await self._store.async_save(self._notes)
 
 
 def _app_format(note: dict[str, Any]) -> dict[str, Any]:

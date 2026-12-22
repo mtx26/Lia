@@ -9,8 +9,10 @@ import logging
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
@@ -426,6 +428,143 @@ async def test_buttons_still_answer_after_a_restart(
     await settle(hass)
     await press(hass, button(note, "Examen"))
     assert told(aioclient_mock)[0]["text"] == "Examen"
+
+
+ELSEWHERE: dict[str, Any] = {
+    "thread": THREAD,
+    "subject": "trajets",
+    "title": "Bus de 7 h 42 parti",
+    "message": "Tu vas au cours ?",
+    "actions": [
+        {"title": "J'y vais"},
+        {"title": "Je n'y vais pas"},
+        {"action": "URI", "title": "Itinéraire", "uri": "/tempo"},
+    ],
+}
+"""Another integration's notification (Tempo's journey): its own tag, its buttons answer the
+question's thread."""
+
+
+async def wired(hass: HomeAssistant, request: dict[str, Any] = ELSEWHERE) -> list[dict[str, Any]]:
+    """The buttons Lia gives back for another integration's notification."""
+    response = await hass.services.async_call(
+        DOMAIN, "buttons", request, blocking=True, return_response=True
+    )
+    assert isinstance(response, dict)
+    return list(response["actions"])
+
+
+def of(actions: list[dict[str, Any]], title: str) -> str:
+    return next(a["action"] for a in actions if a["title"] == title)
+
+
+async def test_another_integration_s_notification_answers_in_a_lia_thread(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """The integration sends the notification itself, with its own tag: Lia only gives its
+    buttons their actions and keeps them. A press is said in the thread in the name of the
+    person, as for Lia's own; Lia sends nothing, the integration updates its notification on
+    ``lia_reply`` (one notification, not two)."""
+    sent = a_phone(hass)
+    actions = await wired(hass)
+    assert sent == []
+    assert [a["title"] for a in actions] == ["J'y vais", "Je n'y vais pas", "Itinéraire"]
+    assert of(actions, "J'y vais").startswith("LIA_")
+    assert of(actions, "J'y vais").endswith(f"_0_{THREAD}")
+    assert actions[2] == ELSEWHERE["actions"][2]  # not an answer: left as it is
+    events = async_capture_events(hass, "lia_reply")
+    lia_answers(aioclient_mock, conversation={"reply": "Noté.", "servers": ["tempo"]})
+    await press(hass, of(actions, "Je n'y vais pas"))
+    assert told(aioclient_mock) == [
+        {"text": "Je n'y vais pas", "conversation_id": THREAD, "user_id": "u1", "language": "fr"}
+    ]
+    assert [e.data["servers"] for e in events] == [["tempo"]]
+    assert sent == []
+    await press(hass, of(actions, "J'y vais"))  # used up: the integration asks for new ones
+    assert len(told(aioclient_mock)) == 1
+
+
+async def test_a_reply_no_service_took_part_in_is_shown_in_the_thread(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """No ``lia_reply``, so no integration shows anything: Lia's reply is sent in the thread,
+    as for its own notifications. The person always sees what their press did."""
+    sent = a_phone(hass)
+    actions = await wired(hass)
+    lia_answers(aioclient_mock, conversation={"reply": "Quel cours ?"})
+    await press(hass, of(actions, "J'y vais"))
+    (note,) = sent
+    assert note.data["message"] == "Quel cours ?"
+    assert note.data["data"]["tag"] == THREAD and note.data["data"]["group"] == "trajets"
+    assert titles(note) == ["Répondre"]
+
+
+async def test_the_last_buttons_of_the_thread_answer_whoever_sent_them(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Asked again (the notification updated), the older buttons say nothing, as for a
+    replaced notification of Lia's."""
+    a_phone(hass)
+    old, new = await wired(hass), await wired(hass)
+    lia_answers(aioclient_mock, conversation={"reply": "Noté."})
+    await press(hass, of(old, "J'y vais"))
+    assert told(aioclient_mock) == []
+    await press(hass, of(new, "J'y vais"))
+    assert [said["text"] for said in told(aioclient_mock)] == ["J'y vais"]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [503, {"reply": "Rien n'a été modifié.", "error": "llm_unavailable", "status": "interrupted"}],
+    ids=["lia down", "claude down"],
+)
+async def test_a_press_lia_cannot_answer_brings_another_integration_s_question_back(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    init_integration: MockConfigEntry,
+    failure: Any,
+) -> None:
+    """The press took the notification off the phone and no ``lia_reply`` comes: Lia sends the
+    question in its thread, so it stays answerable in one press."""
+    sent = a_phone(hass)
+    actions = await wired(hass)
+    lia_answers(aioclient_mock, conversation=failure)
+    await press(hass, of(actions, "J'y vais"))
+    (note,) = sent
+    assert note.data["title"] == "Lia ne peut pas répondre pour le moment. Réessayez plus tard."
+    assert note.data["message"] == ELSEWHERE["message"]
+    assert note.data["data"]["tag"] == THREAD
+    assert note.data["data"]["group"] == "trajets"
+    assert titles(note) == ["J'y vais", "Je n'y vais pas", "Itinéraire"]
+    lia_answers(aioclient_mock, conversation={"reply": "Noté."})
+    await press(hass, button(note, "J'y vais"))
+    assert [said["text"] for said in told(aioclient_mock)] == ["J'y vais"]
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        ELSEWHERE | {"thread": "tempo_departure_1"},
+        ELSEWHERE | {"thread": "lia-"},
+        {k: v for k, v in ELSEWHERE.items() if k != "message"},
+        {k: v for k, v in ELSEWHERE.items() if k != "subject"},
+        ELSEWHERE | {"actions": [{"action": "URI", "title": "Itinéraire", "uri": "/tempo"}]},
+    ],
+    ids=["not a lia thread", "no thread", "no message", "no subject", "no answer"],
+)
+async def test_buttons_need_a_lia_thread_a_question_and_an_answer(
+    hass: HomeAssistant, init_integration: MockConfigEntry, request_: dict[str, Any]
+) -> None:
+    with pytest.raises((vol.Invalid, ServiceValidationError)):
+        await wired(hass, request_)
+
+
+async def test_buttons_need_lia_loaded(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    assert await hass.config_entries.async_unload(init_integration.entry_id)
+    with pytest.raises(ServiceValidationError):
+        await wired(hass)
 
 
 def test_actions_carry_their_thread() -> None:

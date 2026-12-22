@@ -69,6 +69,12 @@ Nothing removes duplicates: each subject must have one sender.
 | `lia_inbox` | listened | A service has questions: the integration calls `POST /v1/inbox`. Also once Home Assistant has started. |
 | `mobile_app_notification_action` | listened | A press on a `LIA_` button: said to Lia in the thread. |
 
+## Service action
+
+`lia.buttons` gives the buttons of another integration's notification the actions that answer in
+a Lia thread, and returns them. It changes no data: a press is said to Lia like any other
+([notification-buttons.md](notification-buttons.md#buttons-on-another-integrations-notification)).
+
 Details of the questions: [questions.md](questions.md).
 
 ## Card
